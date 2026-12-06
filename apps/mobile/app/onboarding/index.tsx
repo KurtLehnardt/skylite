@@ -6,6 +6,7 @@ import { useHousehold } from '../../contexts/HouseholdContext'
 import { useContentStyle } from '../../components/layout/ScreenContainer'
 import { getDb, getRepos } from '../../lib/db/client'
 import { logError } from '../../lib/logger'
+import { hasPin, isValidPin, PinAlreadySetError, SecureStoreNotReadyError, setPin } from '../../lib/pin'
 import { MEMBER_COLORS, nextMemberColor } from '../../lib/member-colors'
 import { ROLE_LABELS } from '../../lib/household/member-picker'
 import { notificationScheduler, type PermissionState } from '../../lib/notifications/scheduler'
@@ -77,6 +78,14 @@ export default function OnboardingScreen() {
   const [finishError, setFinishError] = useState<string | null>(null)
   const finishing = useRef(false)
 
+  // Optional parental PIN (step 3). Saved to the Keychain right away; it does
+  // not depend on the household rows written at Finish.
+  const [pinFirst, setPinFirst] = useState('')
+  const [pinConfirm, setPinConfirm] = useState('')
+  const [pinError, setPinError] = useState<string | null>(null)
+  const [pinSaving, setPinSaving] = useState(false)
+  const [pinAlreadySet, setPinAlreadySet] = useState(false)
+
   const zones = useMemo(() => timeZoneOptions(deviceTimeZone()), [])
   const tzMatches = useMemo(() => filterTimeZones(zones, tzQuery, TZ_RESULTS), [zones, tzQuery])
   const tzValid = canonicalTimeZone(timezone) !== null
@@ -92,6 +101,53 @@ export default function OnboardingScreen() {
       active = false
     }
   }, [step, permission])
+
+  useEffect(() => {
+    if (step !== 'pin') return
+    let active = true
+    hasPin()
+      .then((set) => active && setPinAlreadySet(set))
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [step])
+
+  const savePin = async () => {
+    if (!isValidPin(pinFirst)) {
+      setPinError('The PIN must be 4 to 6 digits.')
+      return
+    }
+    if (pinFirst !== pinConfirm) {
+      setPinError('The two PINs do not match.')
+      setPinConfirm('')
+      return
+    }
+    setPinSaving(true)
+    setPinError(null)
+    try {
+      await setPin(pinFirst)
+      setPinFirst('')
+      setPinConfirm('')
+      setPinAlreadySet(true)
+      setStep('notifications')
+    } catch (err) {
+      if (err instanceof PinAlreadySetError) {
+        setPinAlreadySet(true)
+        setPinFirst('')
+        setPinConfirm('')
+        return
+      }
+      if (!(err instanceof SecureStoreNotReadyError)) logError('onboarding', err, { step: 'pin' })
+      setPinError(
+        err instanceof SecureStoreNotReadyError
+          ? 'Secure storage is not ready. Unlock the iPad and try again, or skip for now.'
+          : 'Could not save the PIN. Try again, or skip and set it later in More > Parental PIN.'
+      )
+    } finally {
+      setPinSaving(false)
+    }
+  }
 
   const stepIndex = WIZARD_STEPS.indexOf(step)
   const goBack = () => {
@@ -370,13 +426,66 @@ export default function OnboardingScreen() {
     </>
   )
 
-  const renderPin = () => (
+  const pinField = (label: string, value: string, onChange: (v: string) => void) => (
     <>
-      {/* TODO(parental PIN task): the real "set a PIN" step replaces this line. */}
-      <Text style={styles.body}>You can set a parental PIN later in Settings</Text>
-      {primary('Next', () => setStep('notifications'))}
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={styles.input}
+        value={value}
+        onChangeText={(t) => {
+          onChange(t.replace(/\D/g, '').slice(0, 6))
+          if (pinError) setPinError(null)
+        }}
+        keyboardType="number-pad"
+        secureTextEntry
+        maxLength={6}
+        autoComplete="off"
+        textContentType="oneTimeCode"
+        editable={!pinSaving}
+        accessibilityLabel={label}
+      />
     </>
   )
+
+  const renderPin = () =>
+    pinAlreadySet ? (
+      <>
+        <Text style={styles.body}>
+          A parental PIN is set on this iPad. You can change it later in More &gt; Parental PIN.
+        </Text>
+        {primary('Next', () => setStep('notifications'))}
+      </>
+    ) : (
+      <>
+        <Text style={styles.body}>
+          A 4-6 digit PIN protects parent-only actions: adding members, approving rewards and switching to a
+          parent profile. It is stored only on this iPad. This step is optional: without a PIN nothing is
+          locked.
+        </Text>
+        <Text style={styles.hint}>
+          Anyone who knows the iPad passcode (or has a fingerprint enrolled in Touch ID) can reset this PIN, so
+          keep the passcode private from children.
+        </Text>
+        {pinField('PIN', pinFirst, setPinFirst)}
+        {pinField('Enter the PIN again', pinConfirm, setPinConfirm)}
+        {pinError ? <Text style={styles.error}>{pinError}</Text> : null}
+        {primary('Set PIN', savePin, { busy: pinSaving, disabled: pinFirst.length < 4 || pinConfirm.length < 4 })}
+        <TouchableOpacity
+          style={[styles.secondaryButton, { borderColor: accent }]}
+          onPress={() => {
+            setPinFirst('')
+            setPinConfirm('')
+            setPinError(null)
+            setStep('notifications')
+          }}
+          disabled={pinSaving}
+          accessibilityRole="button"
+          accessibilityLabel="Skip, set a PIN later"
+        >
+          <Text style={[styles.secondaryButtonText, { color: accent }]}>Skip for now</Text>
+        </TouchableOpacity>
+      </>
+    )
 
   const permissionText: Record<PermissionState, string> = {
     granted: 'Notifications are on.',

@@ -1,40 +1,54 @@
-import React, { useMemo, useState } from 'react'
-import { View, Text, Modal, TouchableOpacity, ScrollView, StyleSheet, Platform, Alert, ActivityIndicator } from 'react-native'
+import React, { useEffect, useMemo, useState } from 'react'
+import { View, Text, Modal, TouchableOpacity, ScrollView, StyleSheet, Platform, ActivityIndicator } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useHousehold } from '../../contexts/HouseholdContext'
 import { memberPickerItems } from '../../lib/household/member-picker'
+import { createAfterDismiss } from '../../lib/after-dismiss'
 import { useAppTheme, MIN_TAP_TARGET } from '../../theme'
 
 interface MemberPickerSheetProps {
   visible: boolean
   onClose: () => void
+  /** Called with the outcome of a switch (false: denied, cancelled, timed out or failed). */
+  onSwitchResult?: (ok: boolean) => void
 }
 
 /**
  * "Who is using the iPad?" Switches this device's current member through
- * HouseholdContext.setCurrentMember (which consults the canSwitchMember
- * guard; none is installed until the parental PIN task).
+ * HouseholdContext.setCurrentMember, which consults the canSwitchMember guard
+ * (the parental PIN, lib/pin-guard.ts). The guard shows its own modal, and iOS
+ * presents one modal at a time, so the sheet closes FIRST and the switch runs
+ * after the sheet has been dismissed.
  */
-export function MemberPickerSheet({ visible, onClose }: MemberPickerSheetProps) {
+export function MemberPickerSheet({ visible, onClose, onSwitchResult }: MemberPickerSheetProps) {
   const { members, currentMember, setCurrentMember } = useHousehold()
   const { accent, colors } = useAppTheme()
   const [switchingTo, setSwitchingTo] = useState<string | null>(null)
   const items = useMemo(() => memberPickerItems(members, currentMember?.id), [members, currentMember?.id])
+  const [afterDismiss] = useState(() => createAfterDismiss())
+  useEffect(() => () => afterDismiss.cancel(), [afterDismiss])
 
-  const choose = async (id: string) => {
+  const choose = (id: string) => {
     if (switchingTo) return
     if (id === currentMember?.id) {
       onClose()
       return
     }
     setSwitchingTo(id)
-    try {
-      const ok = await setCurrentMember(id)
-      if (ok) onClose()
-      else Alert.alert('Profile not switched', 'The profile could not be switched. Please try again.')
-    } finally {
-      setSwitchingTo(null)
-    }
+    afterDismiss.arm(() => {
+      void (async () => {
+        let ok = false
+        try {
+          ok = await setCurrentMember(id)
+        } catch {
+          ok = false
+        } finally {
+          setSwitchingTo(null)
+          onSwitchResult?.(ok)
+        }
+      })()
+    })
+    onClose()
   }
 
   const close = () => {
@@ -42,7 +56,13 @@ export function MemberPickerSheet({ visible, onClose }: MemberPickerSheetProps) 
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={close}
+      onDismiss={() => afterDismiss.dismissed()}
+    >
       <View style={styles.container}>
         <View style={styles.header}>
           <View style={styles.headerSide} />

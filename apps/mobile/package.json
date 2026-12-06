@@ -16,6 +16,7 @@
     "@expo/dom-webview": "~0.2.8",
     "@expo/metro-runtime": "~6.1.2",
     "@expo/vector-icons": "^15.1.1",
+    "@noble/hashes": "^1.8.0",
     "@react-native-community/netinfo": "^11.4.1",
     "@skylite/shared": "workspace:*",
     "@supabase/supabase-js": "^2.49.0",

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
@@ -11,6 +11,9 @@ import {
 } from 'react-native'
 import { useHousehold, Member } from '../../contexts/HouseholdContext'
 import { AddMemberModal } from '../../components/household/AddMemberModal'
+import { ParentalLock } from '../../components/ParentalLock'
+import { isAdminMember } from '../../lib/pin-guard'
+import { PinNoticeBanner } from '../../components/PinNoticeBanner'
 import { getRepos } from '../../lib/db/client'
 import type { Patch } from '../../lib/db/repos/types'
 import type { HouseholdRecord } from '../../lib/db/rows'
@@ -67,6 +70,18 @@ export default function HouseholdSettingsScreen() {
   const setDefaultDuration = (v: number) => set({ defaultDuration: v })
   const [saving, setSaving] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
+  // What the parental lock is guarding right now (null = lock closed). Every
+  // admin action goes through it, and the role is re-checked when the action
+  // runs (memberRef), not only by hiding its button.
+  const [lockIntent, setLockIntent] = useState<
+    { type: 'add' } | { type: 'save' } | { type: 'remove'; member: Member } | null
+  >(null)
+  const memberRef = useRef(currentMember)
+  memberRef.current = currentMember
+  const adminNow = () => isAdminMember(memberRef.current)
+  const requestAdmin = (intent: NonNullable<typeof lockIntent>) => {
+    if (adminNow()) setLockIntent(intent)
+  }
   // The stored zone may be one the short list does not offer (set from the
   // device at onboarding); keep it selectable.
   const timezoneOptions = useMemo(() => {
@@ -77,6 +92,7 @@ export default function HouseholdSettingsScreen() {
   }, [household?.timezone, timezone])
 
   const handleSave = async () => {
+    if (!adminNow()) return
     if (!household || !name.trim()) {
       Alert.alert('Error', 'Household name is required.')
       return
@@ -148,6 +164,7 @@ export default function HouseholdSettingsScreen() {
           text: 'Remove',
           style: 'destructive',
           onPress: async () => {
+            if (!adminNow()) return
             try {
               const repos = await getRepos()
               await repos.members.softDelete(member.id)
@@ -188,7 +205,7 @@ export default function HouseholdSettingsScreen() {
       {isAdmin && item.id !== currentMember?.id && (
         <TouchableOpacity
           style={styles.removeButton}
-          onPress={() => confirmRemove(item)}
+          onPress={() => requestAdmin({ type: 'remove', member: item })}
           accessibilityLabel={`Remove ${item.name}`}
           accessibilityRole="button"
         >
@@ -242,6 +259,7 @@ export default function HouseholdSettingsScreen() {
           Household Settings
         </Text>
       )}
+      <PinNoticeBanner />
       {/* Household Name */}
       <View style={styles.field}>
         <Text style={styles.label}>Household Name</Text>
@@ -302,7 +320,7 @@ export default function HouseholdSettingsScreen() {
       {isAdmin && (
         <TouchableOpacity
           style={[styles.saveButton, { backgroundColor: accent }, (!hasChanges || saving) && styles.saveDisabled]}
-          onPress={handleSave}
+          onPress={() => requestAdmin({ type: 'save' })}
           disabled={!hasChanges || saving}
           accessibilityLabel="Save household settings"
           accessibilityRole="button"
@@ -322,10 +340,7 @@ export default function HouseholdSettingsScreen() {
           {isAdmin && (
             <TouchableOpacity
               style={[styles.inviteButton, { backgroundColor: colors.primaryLight }]}
-              // No PIN gate here for now: ParentalLock still checks the PIN
-              // against the cloud, which never knows this local household.
-              // The parental PIN PR re-adds the gate (lib/pin.ts).
-              onPress={() => setShowAddForm(true)}
+              onPress={() => requestAdmin({ type: 'add' })}
               accessibilityLabel="Add a member"
               accessibilityRole="button"
             >
@@ -338,6 +353,22 @@ export default function HouseholdSettingsScreen() {
           <View key={m.id}>{renderMember({ item: m })}</View>
         ))}
       </View>
+
+      <ParentalLock
+        visible={lockIntent !== null}
+        title={lockIntent?.type === 'add' ? 'Add Member' : lockIntent?.type === 'remove' ? 'Remove Member' : 'Save Settings'}
+        // ParentalLock calls back after its modal is dismissed, so opening the
+        // Add Member modal or a confirmation alert here is safe on iOS.
+        onUnlock={() => {
+          const intent = lockIntent
+          setLockIntent(null)
+          if (!intent || !adminNow()) return
+          if (intent.type === 'add') setShowAddForm(true)
+          else if (intent.type === 'save') void handleSave()
+          else confirmRemove(intent.member)
+        }}
+        onCancel={() => setLockIntent(null)}
+      />
 
       <AddMemberModal
         visible={showAddForm}

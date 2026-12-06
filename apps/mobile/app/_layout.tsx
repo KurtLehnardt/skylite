@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Stack, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -10,7 +10,11 @@ import { useFirstRunGate } from '../hooks/useFirstRunGate'
 import { useHouseholdDayRollover } from '../hooks/useHouseholdDayRollover'
 import { useLocalInvalidation } from '../hooks/useLocalInvalidation'
 import { useNotificationScheduler } from '../hooks/useNotificationScheduler'
+import { useAdminAutoLock } from '../hooks/useAdminAutoLock'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { PinPromptHost } from '../components/PinPromptHost'
+import { MemberPickerSheet } from '../components/household/MemberPickerSheet'
+import { createMemberSwitchGuard } from '../lib/pin-guard'
 import { logError, logWarn } from '../lib/logger'
 import { createTapRouter } from '../lib/notifications/tap-route'
 import { decideShellRoute } from '../lib/shell/route'
@@ -49,15 +53,16 @@ const queryClient = new QueryClient({
   },
 })
 
+// Switching to an admin profile (or a child switching up) asks for the
+// parental PIN when one is set; see lib/pin-guard.ts. One instance, so the
+// provider's guard identity never changes.
+const memberSwitchGuard = createMemberSwitchGuard()
+
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.container}>
       <QueryClientProvider client={queryClient}>
-        {/*
-          TODO(parental PIN task): pass canSwitchMember (lib/pin.ts) so switching
-          to an admin profile asks for the PIN. Left unset: switching is open.
-        */}
-        <HouseholdProvider canSwitchMember={undefined}>
+        <HouseholdProvider canSwitchMember={memberSwitchGuard}>
           <ThemeProvider>
             <RootLayoutInner />
           </ThemeProvider>
@@ -74,8 +79,20 @@ const routeTap = createTapRouter()
 /** Inner component so hooks can use the QueryClient and Household providers. */
 function RootLayoutInner() {
   const router = useRouter()
-  const { household, onboardingComplete, loading, error } = useHousehold()
+  const { household, members, currentMember, onboardingComplete, loading, error } = useHousehold()
   const ready = decideShellRoute({ loading, error, hasHousehold: !!household, onboardingComplete }) === 'ready'
+
+  // With a parental PIN set, a missing or stale current member resolves to a
+  // non-admin, or to nobody when every member is an admin
+  // (lib/household/current-member.ts). Nobody: ask who is using the iPad.
+  const needsMember = ready && currentMember == null && members.length > 0
+  const [pickerDismissed, setPickerDismissed] = useState(false)
+  useEffect(() => {
+    if (!needsMember) setPickerDismissed(false)
+  }, [needsMember])
+
+  // With a PIN set, an admin left idle in the background drops back to a non-admin.
+  useAdminAutoLock()
 
   // Route between the Retry screen, the first-run wizard and the tab shell.
   useFirstRunGate()
@@ -161,6 +178,7 @@ function RootLayoutInner() {
         <Stack.Screen name="settings/notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="settings/appearance" options={{ title: 'Appearance' }} />
         <Stack.Screen name="settings/about" options={{ title: 'About' }} />
+        <Stack.Screen name="settings/security" options={{ title: 'Parental PIN' }} />
       </Stack>
       {/*
         Pinned dark (dark glyphs) rather than "auto": every screen paints an
@@ -171,6 +189,17 @@ function RootLayoutInner() {
         REVERT TO style="auto" WHEN DARK_MODE_ENABLED FLIPS TO TRUE.
       */}
       <StatusBar style="dark" />
+      <MemberPickerSheet
+        visible={needsMember && !pickerDismissed}
+        onClose={() => setPickerDismissed(true)}
+        // A denied or cancelled switch leaves nobody current: ask again. The
+        // PIN modal is gone by now (ParentalLock settles after dismissal).
+        onSwitchResult={(ok) => {
+          if (!ok) setPickerDismissed(false)
+        }}
+      />
+      {/* The one PIN modal requestPin() opens (member-switch guard). */}
+      <PinPromptHost />
     </ErrorBoundary>
   )
 }

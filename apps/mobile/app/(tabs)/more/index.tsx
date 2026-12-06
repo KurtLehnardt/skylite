@@ -9,6 +9,7 @@ import { useAppTheme } from '../../../theme'
 import { ScreenContainer } from '../../../components/layout/ScreenContainer'
 import { TwoPane, useTwoPane } from '../../../components/layout/TwoPane'
 import { MemberPickerSheet } from '../../../components/household/MemberPickerSheet'
+import { PinNoticeBanner } from '../../../components/PinNoticeBanner'
 import { DETAIL_MIN_WIDTH } from '../../../lib/layout'
 import ProfileScreen from '../../settings/profile'
 import HouseholdSettingsScreen from '../../settings/household'
@@ -127,12 +128,10 @@ export default function MoreScreen() {
     {
       title: 'Security & Data',
       items: [
-        // TODO(parental PIN task): replace this placeholder with a link to the
-        // Parental PIN settings screen (set / change / reset the PIN).
         {
           label: 'Parental PIN',
-          subtitle: 'Coming soon',
-          placeholder: true,
+          subtitle: 'Set, change or reset the PIN',
+          route: '/settings/security',
         },
         // TODO(backup task): replace this placeholder with a link to
         // app/settings/data (backup, restore and erase).
@@ -168,6 +167,7 @@ export default function MoreScreen() {
   const renderMenu = (split: boolean) => (
     <>
       <Text style={styles.screenTitle}>More</Text>
+      <PinNoticeBanner suggestPin />
 
       {sections.map((section) => (
         <View key={section.title} style={styles.section}>
