@@ -112,13 +112,19 @@ describe('web address policy', () => {
     expect(checkWebUrl(undefined as unknown as string).ok).toBe(false)
   })
 
-  it('gives Pinterest links a friendly message', () => {
+  it('refuses every Pinterest host outright with guidance', () => {
     for (const u of ['https://www.pinterest.com/pin/123/', 'https://pinterest.co.uk/pin/1', 'https://pin.it/abc123', 'https://uk.pinterest.com/x', 'https://www.pinterest.com.au/pin/1']) {
       const r = checkWebUrl(u)
       expect(r).toEqual({ ok: false, reason: 'pinterest', message: PINTEREST_MESSAGE })
     }
-    expect(PINTEREST_MESSAGE).toMatch(/Pinterest support is coming/)
-    expect(PINTEREST_MESSAGE).toMatch(/original recipe link/)
+    for (const u of ['https://PINTEREST.COM/pin/1', 'https://www.pinterest.com./pin/1', 'https://api.pinterest.com/url_shortener/x/redirect/', 'https://www.pin.it/x', 'https://i.pinimg.com/originals/a.jpg', 'https://pinterest.example.com/x', 'https://www.pinterest.de:443/pin/1', 'https://www\u3002pinterest\u3002com/pin/1']) {
+      expect(checkWebUrl(u), u).toMatchObject({ ok: false, reason: 'pinterest' })
+    }
+    expect(PINTEREST_MESSAGE).toMatch(/Pinterest app or in Safari/)
+    expect(PINTEREST_MESSAGE).toMatch(/share or copy that link/)
+    // Photo import is not on main yet, so Paste text is offered, not a photo.
+    expect(PINTEREST_MESSAGE).toMatch(/Paste text/)
+    expect(PINTEREST_MESSAGE).not.toMatch(/photo/i)
     expect(checkWebUrl('https://\uFF50\uFF49\uFF4E\uFF54\uFF45\uFF52\uFF45\uFF53\uFF54.com/pin/1')).toMatchObject({ ok: false, reason: 'pinterest' })
     expect(isPinterestHost('notpinterest.com')).toBe(false)
     expect(isPinterestHost('example.com')).toBe(false)

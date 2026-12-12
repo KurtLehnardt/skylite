@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IMPORT_FEATURES, IMPORT_SOURCES, visibleImportSources } from './sources'
+import { IMPORT_FEATURES, IMPORT_SOURCES, pinterestIpadGuidance, visibleImportSources } from './sources'
 
 describe('import sources', () => {
   it('shows paste, file and web today', () => {
@@ -11,7 +11,7 @@ describe('import sources', () => {
     expect(IMPORT_FEATURES.photo).toBe(false)
   })
 
-  it('names the web entry without Pinterest until #151', () => {
+  it('keeps Pinterest out of the web entry label (pins get guidance, not a source)', () => {
     const web = IMPORT_SOURCES.find((s) => s.id === 'web')!
     expect(web.label).toBe('From a web page')
     expect(`${web.label} ${web.hint}`).not.toMatch(/pinterest/i)
@@ -31,5 +31,17 @@ describe('import sources', () => {
       expect(typeof IMPORT_FEATURES[s.id]).toBe('boolean')
       expect(s.label.length).toBeGreaterThan(0)
     }
+  })
+
+  it('offers Paste text for a Pinterest pin while photo import is off', () => {
+    const g = pinterestIpadGuidance()
+    expect(g.alternative).toBe('paste')
+    expect(g.alternativeLabel).toBe('Paste text')
+  })
+
+  it('offers Import from a photo once photo import is on', () => {
+    const g = pinterestIpadGuidance({ ...IMPORT_FEATURES, photo: true })
+    expect(g.alternative).toBe('photo')
+    expect(g.alternativeLabel).toBe('Import from a photo')
   })
 })

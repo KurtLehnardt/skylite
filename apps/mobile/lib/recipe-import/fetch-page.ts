@@ -14,11 +14,15 @@
 import {
   MAX_HTML_CHARS,
   extractRecipeFromHtml,
+  HOME_PAGE_MESSAGE,
+  detectPinterestLink,
+  homePageNotice,
+  isHomePageWithoutRecipe,
   isWebExtractError,
   resolveWebUrl,
   type WebRecipeDraft,
 } from '@skylite/shared'
-import { checkWebUrl, normalizeWebUrlInput } from './url-policy'
+import { PINTEREST_MESSAGE, checkWebUrl, normalizeWebUrlInput } from './url-policy'
 
 export const FETCH_TIMEOUT_MS = 15_000
 export const MAX_REDIRECTS = 5
@@ -28,6 +32,7 @@ export type FetchPageErrorCode =
   | 'bad_url'
   | 'pinterest'
   | 'not_a_recipe'
+  | 'home_page'
   | 'blocked'
   | 'needs_login'
   | 'paywall'
@@ -41,10 +46,13 @@ export interface FetchPageError {
   ok: false
   error: FetchPageErrorCode
   message: string
+  /** For `home_page`: the host of the page that was read, so the screen can show where the link led. */
+  destination?: string
 }
 
 export const FETCH_ERROR_MESSAGES: Record<Exclude<FetchPageErrorCode, 'bad_url' | 'pinterest'>, string> = {
   not_a_recipe: 'Could not find a recipe on that page.',
+  home_page: HOME_PAGE_MESSAGE,
   blocked: 'That site refused the request (it may block apps, or you have made too many requests). Try again later, or copy the recipe text and use Paste text.',
   needs_login: 'That page needs you to sign in, so the recipe could not be read. Copy the recipe text and use Paste text.',
   paywall: 'That page is behind a paywall, so the recipe could not be read. Copy the recipe text and use Paste text.',
@@ -291,6 +299,8 @@ export async function fetchRecipePage(rawUrl: string, options: FetchPageOptions)
     options.signal.addEventListener('abort', onUserAbort)
   }
   try {
+    // A Pinterest link is refused before anything else, whatever its scheme or port.
+    if (detectPinterestLink(rawUrl)) return fail('pinterest', PINTEREST_MESSAGE)
     let current = normalizeWebUrlInput(rawUrl)
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const check = checkWebUrl(current)
@@ -364,6 +374,11 @@ export async function fetchRecipePage(rawUrl: string, options: FetchPageOptions)
   }
 }
 
+function hostOf(url: string): string {
+  const m = /^https:\/\/([^/?#:]+)/i.exec(url)
+  return m ? m[1].toLowerCase() : ''
+}
+
 export type ImportFromUrlResult = { ok: true; recipe: WebRecipeDraft } | FetchPageError
 
 /** Fetches the page and reads the recipe. `recipe.sourceUrl` is the address that was actually read. */
@@ -371,8 +386,15 @@ export async function importRecipeFromUrl(rawUrl: string, options: FetchPageOpti
   const page = await fetchRecipePage(rawUrl, options)
   if (!page.ok) return page
   const extracted = extractRecipeFromHtml(page.html, page.finalUrl)
+  // A site's front page has no recipe on it. Say so, and show where the link led.
+  if (isHomePageWithoutRecipe(page.finalUrl, extracted)) {
+    return { ok: false, error: 'home_page', message: HOME_PAGE_MESSAGE, destination: hostOf(page.finalUrl) }
+  }
   if (isWebExtractError(extracted)) {
     return { ok: false, error: extracted.error === 'too_large' ? 'too_large' : extracted.error, message: extracted.message }
   }
+  // A front page that really holds one recipe is kept; the review screen shows a note to check it.
+  const notice = homePageNotice(page.finalUrl, extracted)
+  if (notice) return { ok: true, recipe: { ...extracted, warnings: [...extracted.warnings, notice] } }
   return { ok: true, recipe: extracted }
 }

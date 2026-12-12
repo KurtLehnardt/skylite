@@ -21,7 +21,7 @@ Forms reference:
 7. **Backups are user-made, unencrypted files** shared through the iOS share sheet: a JSON file, or, when the user turns on Include photos (off by default), a `.tar` archive that also holds copies of the photos, videos and reward pictures the data refers to. They leave the app only where the user sends them; the app uploads nothing.
 8. **Erase all data** deletes every table row, device settings, cached backup copies (including a restore's temporary folder), scheduled notifications and the PIN Keychain items.
 
-Not in this version, so not declared here: an AI provider, recipe import from a photo or a Pinterest link, grocery or delivery providers, calendar sync, sync to the user's own Supabase project, taking photos with the camera, or any other use of the photo library than the system picker for adding photos to albums. See the maintainers' checklist in `PRIVACY.md`.
+Not in this version, so not declared here: an AI provider, recipe import from a photo (Pinterest links are recognised from the text and never fetched), grocery or delivery providers, calendar sync, sync to the user's own Supabase project, taking photos with the camera, or any other use of the photo library than the system picker for adding photos to albums. See the maintainers' checklist in `PRIVACY.md`.
 
 ---
 

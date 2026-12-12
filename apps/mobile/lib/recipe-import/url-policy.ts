@@ -11,11 +11,17 @@
  *   loopback address cannot be told apart from a public one by text alone once
  *   decimal, octal and hex spellings are counted;
  * - no `localhost`, `.local`, `.localhost`, `.internal`, `.lan`, `.home.arpa`,
- *   `.corp` or single-label host names.
+ *   `.corp` or single-label host names;
+ * - no Pinterest host at all (pinterest.com, regional domains, pin.it): never requested.
  *
  * Limit: the name is checked, not what it resolves to. A public name that points
  * at a private address (DNS rebinding) is not caught here.
  */
+
+import { isPinterestHost } from '@skylite/shared'
+import { pinterestIpadGuidance } from './sources'
+
+export { isPinterestHost }
 
 export type UrlRejection = 'bad_url' | 'pinterest'
 
@@ -25,8 +31,12 @@ export type UrlCheck =
 
 export const MAX_URL_CHARS = 2048
 
-export const PINTEREST_MESSAGE =
-  'Pinterest support is coming. For now, open the pin and share the original recipe link instead.'
+/**
+ * Pinterest hosts are refused outright, at every hop: Pinterest's terms forbid
+ * reading its pages by automated means, and pin.it redirects to api.pinterest.com.
+ * Nothing is requested; the message says how to share the original recipe link.
+ */
+export const PINTEREST_MESSAGE = pinterestIpadGuidance().message
 
 const BLOCKED_SUFFIXES = ['.local', '.localhost', '.internal', '.lan', '.home.arpa', '.corp', '.intranet', '.private']
 
@@ -201,15 +211,6 @@ export function normalizeHost(host: string): string | null {
 
 function bad(message: string): UrlCheck {
   return { ok: false, reason: 'bad_url', message }
-}
-
-/** pinterest.com, pinterest.co.uk, www.pinterest.fr, pin.it and their subdomains. */
-export function isPinterestHost(host: string): boolean {
-  const h = host.toLowerCase()
-  if (h === 'pin.it' || h.endsWith('.pin.it')) return true
-  const labels = h.split('.')
-  for (let i = 0; i < labels.length - 1; i++) if (labels[i] === 'pinterest') return true
-  return false
 }
 
 function looksLikeIpv4OrNumber(host: string): boolean {

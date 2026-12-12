@@ -4,6 +4,8 @@
  * Entries whose work is not merged yet stay hidden. Turn one on by flipping its
  * flag in IMPORT_FEATURES (R4 did this for 'web', R7 does it for 'photo').
  */
+import { pinterestGuidance, type PinterestGuidance } from '@skylite/shared'
+
 export type ImportSourceId = 'paste' | 'file' | 'web' | 'photo'
 
 export interface ImportSource {
@@ -33,4 +35,13 @@ export const IMPORT_FEATURES: ImportFeatures = {
 /** The entries the menu shows, in order. */
 export function visibleImportSources(features: ImportFeatures = IMPORT_FEATURES): ImportSource[] {
   return IMPORT_SOURCES.filter((s) => features[s.id])
+}
+
+/**
+ * What the app says when the user pastes a Pinterest pin. It never opens the pin
+ * (Pinterest's terms forbid it). "Import from a photo" is offered only when the
+ * photo entry is switched on; until then it offers Paste text.
+ */
+export function pinterestIpadGuidance(features: ImportFeatures = IMPORT_FEATURES): PinterestGuidance {
+  return pinterestGuidance({ platform: 'ipad', photoImport: features.photo })
 }

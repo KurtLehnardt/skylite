@@ -1,3 +1,4 @@
+import { detectPinterestLink } from '@skylite/shared'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
@@ -7,6 +8,8 @@ import { importRecipeFromLink } from '../../components/recipes/importWeb'
 import { clearPendingDraft, hasPendingDraft, setPendingDraft } from '../../lib/recipe-import/draft'
 import { draftFromWeb } from '../../lib/recipe-import/web-draft'
 import { checkWebUrl, normalizeWebUrlInput } from '../../lib/recipe-import/url-policy'
+import { pinterestIpadGuidance } from '../../lib/recipe-import/sources'
+import { PinterestGuidance } from '../../components/recipes/PinterestGuidance'
 
 /**
  * Import from a web page. The user types or pastes a link; Continue fetches that
@@ -23,7 +26,11 @@ export default function ImportLinkScreen() {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const canContinue = url.trim().length > 0 && !busy
+  // Where a front-page link led, so the user can see it and paste the recipe address instead.
+  const [destination, setDestination] = useState<string | null>(null)
+  // A Pinterest pin is never fetched: guidance shows instead.
+  const pinterest = detectPinterestLink(url) !== null
+  const canContinue = url.trim().length > 0 && !busy && !pinterest
   const continued = useRef(false)
   // Set at once on the first tap, before React re-renders, so a double tap starts one fetch.
   const running = useRef(false)
@@ -42,6 +49,7 @@ export default function ImportLinkScreen() {
 
   const handleContinue = async () => {
     if (!canContinue || running.current) return
+    if (detectPinterestLink(url)) return
     const typed = normalizeWebUrlInput(url)
     // The same check the fetch makes, so a bad address answers at once.
     const check = checkWebUrl(typed)
@@ -50,6 +58,7 @@ export default function ImportLinkScreen() {
       return
     }
     setError(null)
+    setDestination(null)
     running.current = true
     setBusy(true)
     const ac = new AbortController()
@@ -60,7 +69,10 @@ export default function ImportLinkScreen() {
     controller.current = null
     setBusy(false)
     if (!result.ok) {
-      if (result.error !== 'cancelled') setError(result.message)
+      if (result.error !== 'cancelled') {
+        setError(result.message)
+        setDestination(result.destination ?? null)
+      }
       return
     }
     const draft = draftFromWeb(result.recipe)
@@ -77,6 +89,13 @@ export default function ImportLinkScreen() {
   }
 
   const handleCancel = () => controller.current?.abort()
+
+  // Paste text has a screen of its own. Photo import has none yet: when it is switched on,
+  // go back to the screen with the Import button, whose menu lists it.
+  const handlePinterestAlternative = () => {
+    if (pinterestIpadGuidance().alternative === 'paste') router.replace({ pathname: '/recipe/import', params: { host } })
+    else router.back()
+  }
 
   return (
     <View style={styles.container}>
@@ -112,6 +131,7 @@ export default function ImportLinkScreen() {
           onChangeText={(t) => {
             setUrl(t)
             if (error) setError(null)
+            if (destination) setDestination(null)
           }}
           placeholder="https://example.com/my-favorite-recipe"
           placeholderTextColor={colors.placeholder}
@@ -131,11 +151,13 @@ export default function ImportLinkScreen() {
             <Text style={styles.busyText}>Fetching the recipe...</Text>
           </View>
         ) : null}
-        {error ? (
+        {pinterest ? <PinterestGuidance onAlternative={handlePinterestAlternative} /> : null}
+        {error && !pinterest ? (
           <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="assertive">
             {error}
           </Text>
         ) : null}
+        {destination && !pinterest ? <Text style={styles.destination}>The link led to {destination}.</Text> : null}
         {busy ? (
           <TouchableOpacity
             style={[styles.cancelButton, { borderColor: accent }]}
@@ -169,6 +191,7 @@ const makeStyles = (colors: Palette) =>
     busyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     busyText: { fontSize: 15, color: colors.textSecondary },
     error: { fontSize: 15, fontWeight: '600', color: colors.dangerText },
+    destination: { fontSize: 14, color: colors.textSecondary },
     cancelButton: {
       minHeight: MIN_TAP_TARGET,
       borderRadius: 10,

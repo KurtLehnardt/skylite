@@ -17,3 +17,16 @@ export {
 } from './tags'
 export { splitIngredientLine, type SplitIngredient } from './ingredient'
 export * from './web'
+export {
+  detectPinterestLink,
+  isPinterestHost,
+  isPinterestLinkOnly,
+  pinterestGuidance,
+  pinterestPasteNotice,
+  MAX_SCAN_CHARS,
+  type PinterestAlternative,
+  type PinterestGuidance,
+  type PinterestLink,
+  type PinterestLinkKind,
+} from './pinterest'
+export { HOME_PAGE_MESSAGE, homePageNotice, isHomePageWithoutRecipe, isSiteRootUrl } from './home-page'

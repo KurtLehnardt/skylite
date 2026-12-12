@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   FETCH_TIMEOUT_MS,
   MAX_PAGE_BYTES,
@@ -73,12 +75,40 @@ describe('fetchRecipePage', () => {
     },
   )
 
-  it('gives Pinterest a friendly error and does not fetch', async () => {
+  it('gives Pinterest guidance and never fetches', async () => {
     const f = vi.fn<PageFetch>()
     const r = await fetchRecipePage('https://www.pinterest.com/pin/1/', opts(f))
     expect(r).toMatchObject({ ok: false, error: 'pinterest' })
-    expect(!r.ok && r.message).toMatch(/Pinterest support is coming/)
+    expect(!r.ok && r.message).toMatch(/Pinterest app or in Safari/)
+    expect(!r.ok && r.message).toMatch(/original recipe website/)
     expect(f).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'https://www.pinterest.com/pin/1/',
+    'http://www.pinterest.com/pin/1/',
+    'pinterest.com/pin/1',
+    'https://pinterest.co.uk/pin/1',
+    'https://www.pinterest.com.au/pin/1',
+    'https://es.pinterest.com/pin/1',
+    'https://pin.it/4abCdEf',
+    'http://pin.it/4abCdEf',
+    'https://api.pinterest.com/url_shortener/abc/redirect/',
+    'https://www.pinterest.com:8443/pin/1',
+    'Look at this https://pin.it/4abCdEf',
+    'https://\uFF50\uFF49\uFF4E.it/abc',
+  ])('never requests a Pinterest address: %s', async (u) => {
+    const f = vi.fn<PageFetch>()
+    expect(await fetchRecipePage(u, opts(f))).toMatchObject({ ok: false, error: 'pinterest' })
+    expect(await importRecipeFromUrl(u, opts(f))).toMatchObject({ ok: false, error: 'pinterest' })
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('refuses a redirect into pin.it without requesting it', async () => {
+    const f = vi.fn<PageFetch>(async () => resp(302, { location: 'https://pin.it/abc' }))
+    expect(await fetchRecipePage('https://example.com/a', opts(f))).toMatchObject({ ok: false, error: 'pinterest' })
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(f.mock.calls.map((c) => c[0])).toEqual(['https://example.com/a'])
   })
 
   it('follows redirects by hand and checks every hop', async () => {
@@ -322,6 +352,52 @@ describe('fetchRecipePage', () => {
   it('never throws on odd responses', async () => {
     const r = await fetchRecipePage('https://example.com/a', opts(async () => ({ status: 200, headers: { get: () => 'text/html' } })))
     expect(r.ok).toBe(true)
+  })
+})
+
+// Hand-written front page of a made-up food blog: no Recipe data, only links to posts.
+const HOMEPAGE_HTML = readFileSync(
+  join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'src', '__tests__', 'fixtures', 'web', 'blog-homepage.html'),
+  'utf8',
+)
+const HOME_MESSAGE = "This looks like the site's home page, not a recipe. Paste the link to the recipe page itself."
+
+describe('importRecipeFromUrl: home page', () => {
+  it.each(['https://example-kitchen.test/', 'https://example-kitchen.test', 'https://example-kitchen.test/?utm_source=pinterest'])(
+    'says a front page is not a recipe (%s)',
+    async (u) => {
+      const r = await importRecipeFromUrl(u, opts(async () => html200(HOMEPAGE_HTML)))
+      expect(r).toEqual({ ok: false, error: 'home_page', message: HOME_MESSAGE, destination: 'example-kitchen.test' })
+    },
+  )
+
+  it('uses the page that was read after redirects', async () => {
+    const f = vi.fn<PageFetch>(async (url) =>
+      url === 'https://example-kitchen.test/old-post' ? resp(301, { location: '/' }) : html200(HOMEPAGE_HTML),
+    )
+    expect(await importRecipeFromUrl('https://example-kitchen.test/old-post', opts(f))).toMatchObject({ ok: false, error: 'home_page' })
+  })
+
+  it('does not call a deeper page a home page', async () => {
+    const r = await importRecipeFromUrl('https://example-kitchen.test/recipes/', opts(async () => html200(HOMEPAGE_HTML)))
+    expect(r).not.toMatchObject({ error: 'home_page' })
+  })
+
+  it.each(['https://one-recipe.example/', 'https://one-recipe.example/#recipe', 'https://one-recipe.example/?name=banana-bread'])(
+    'keeps a front page whose text is one real recipe and adds a note (%s)',
+    async (u) => {
+      for (const name of ['blog-text.html', 'blog-text-plain.html']) {
+        const page = readFileSync(join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'src', '__tests__', 'fixtures', 'web', name), 'utf8')
+        const r = await importRecipeFromUrl(u, opts(async () => html200(page)))
+        expect(r.ok, name).toBe(true)
+        if (r.ok) expect(r.recipe.warnings.join(' '), name).toMatch(/home page of one-recipe\.example/)
+      }
+    },
+  )
+
+  it('keeps a front page that has Recipe data', async () => {
+    const r = await importRecipeFromUrl('https://example.com/', opts(async () => html200(RECIPE_HTML)))
+    expect(r).toMatchObject({ ok: true })
   })
 })
 
