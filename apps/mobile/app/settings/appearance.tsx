@@ -3,7 +3,11 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-nati
 import { Ionicons } from '@expo/vector-icons'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useContentStyle } from '../../components/layout/ScreenContainer'
-import { THEMES, useAppTheme, type ThemeMode } from '../../theme'
+import { THEMES, useAppTheme, MIN_TAP_TARGET, type ThemeMode } from '../../theme'
+import { TIME_FORMAT_CHOICES } from '../../lib/dates'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
+import { logError } from '../../lib/logger'
+import { rescheduleNotifications } from '../../hooks/useNotificationScheduler'
 import { selectableModes } from '../../lib/theme-flags'
 import type { Palette } from '../../theme'
 
@@ -46,6 +50,9 @@ export default function AppearanceScreen() {
   const { mode, setMode } = useTheme()
   const { colors, themeName } = useAppTheme()
   const contentStyle = useContentStyle('form')
+  const { preference: timeFormat, setPreference: setTimeFormat, formatTime } = useTimeFormat()
+  // The current time in the chosen format, so Automatic shows what it resolves to on this device.
+  const sampleTime = formatTime(new Date())
 
   const styles = useMemo(
     () =>
@@ -73,6 +80,25 @@ export default function AppearanceScreen() {
         labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
         label: { flex: 1, flexShrink: 1, paddingRight: 4, fontSize: 15, fontWeight: '600', color: colors.textPrimary },
         hint: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+        choices: {
+          backgroundColor: colors.surface,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: colors.border,
+          overflow: 'hidden',
+        },
+        choiceRow: {
+          minHeight: MIN_TAP_TARGET,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingHorizontal: 16,
+          paddingVertical: 8,
+        },
+        choiceRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+        choiceText: { flex: 1, paddingRight: 8 },
+        choiceLabel: { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+        choiceExample: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
         footnote: { fontSize: 13, color: colors.textSecondary, marginTop: 20, lineHeight: 18 },
       }),
     [colors],
@@ -119,6 +145,40 @@ export default function AppearanceScreen() {
         {mode === 'auto'
           ? `Following the device appearance. Showing ${THEMES[themeName].label}.`
           : 'The theme applies immediately and is remembered on this device.'}
+      </Text>
+
+      <Text style={styles.sectionTitle} accessibilityRole="header">
+        Time format
+      </Text>
+      <View style={styles.choices} accessibilityRole="radiogroup">
+        {TIME_FORMAT_CHOICES.map((c, i) => {
+          const selected = timeFormat === c.value
+          return (
+            <TouchableOpacity
+              key={c.value}
+              style={[styles.choiceRow, i > 0 && styles.choiceRowBorder]}
+              onPress={() => {
+                // Pending reminders carry the time in their text: rewrite them in the new format.
+                setTimeFormat(c.value)
+                  .then(() => rescheduleNotifications())
+                  .catch((err) => logError('notifications', err, { step: 'reschedule' }))
+              }}
+              accessibilityRole="radio"
+              accessibilityLabel={`${c.label} time, ${c.example}`}
+              accessibilityState={{ selected }}
+              testID={`time-format-${c.value}`}
+            >
+              <View style={styles.choiceText}>
+                <Text style={styles.choiceLabel}>{c.label}</Text>
+                <Text style={styles.choiceExample}>{c.example}</Text>
+              </View>
+              {selected && <Ionicons name="checkmark-circle" size={22} color={colors.primary} />}
+            </TouchableOpacity>
+          )
+        })}
+      </View>
+      <Text style={styles.footnote} accessibilityLiveRegion="polite">
+        {`It is ${sampleTime} now. Calendar, tasks, meals and the screensaver clock use this format on this device. Automatic follows the device region settings.`}
       </Text>
     </ScrollView>
   )

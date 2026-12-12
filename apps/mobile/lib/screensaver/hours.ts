@@ -34,8 +34,3 @@ export function isWithinAllowedHours(settings: HoursSettings, ms: number, tz: st
   if (settings.hoursMode === 'night') return hourInWindow(hour, NIGHT_WINDOW.fromHour, NIGHT_WINDOW.toHour)
   return hourInWindow(hour, settings.fromHour, settings.toHour)
 }
-
-/** "9 PM" / "21:00" style label for an hour, for the settings screen. */
-export function hourLabel(hour: number): string {
-  return `${String(hour).padStart(2, '0')}:00`
-}

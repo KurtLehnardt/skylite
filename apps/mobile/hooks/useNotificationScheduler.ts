@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { AppState, type AppStateStatus } from 'react-native'
-import { getRepos } from '../lib/db/client'
+import { getDb, getRepos } from '../lib/db/client'
+import { loadTimeFormat } from '../lib/time-format-store'
 import { subscribe } from '../lib/db/bus'
 import { logError } from '../lib/logger'
 import { eventWindow } from '../lib/notifications/build-plan'
@@ -25,7 +26,7 @@ const rescheduler = createRescheduler({
       prefs.event_reminders ? repos.events.listRange(household.id, win.start, win.end) : Promise.resolve([]),
       prefs.task_digest ? repos.tasks.listWithCompletions(household.id) : Promise.resolve([]),
     ])
-    return { prefs, household, eventRows, tasks }
+    return { prefs, household, eventRows, tasks, timeFormat: await loadTimeFormat(await getDb()) }
   },
 })
 

@@ -14,6 +14,7 @@
  * erase can never schedule after it.
  */
 import type { EventRecord, HouseholdRecord, NotificationPrefsRecord } from '../db/rows'
+import type { TimeFormatPreference } from '../dates'
 import { buildNotificationPlan, type PlanTask } from './build-plan'
 import type { PlannedNotification } from './planner'
 import type { Scheduler } from './scheduler'
@@ -23,6 +24,7 @@ export interface RescheduleInputs {
   household: Pick<HouseholdRecord, 'timezone' | 'sleep_start' | 'sleep_end'>
   eventRows: readonly EventRecord[]
   tasks: readonly PlanTask[]
+  timeFormat?: TimeFormatPreference
 }
 
 export type RescheduleResult =
@@ -57,7 +59,7 @@ export function createRescheduler(deps: {
         await deps.scheduler.cancelAll()
         return { status: 'cancelled' }
       }
-      const plan = buildNotificationPlan({ eventRows: inputs.eventRows, tasks: inputs.tasks, prefs, household, now })
+      const plan = buildNotificationPlan({ eventRows: inputs.eventRows, tasks: inputs.tasks, prefs, household, now, timeFormat: inputs.timeFormat })
       await deps.scheduler.schedulePlan(plan)
       return { status: 'scheduled', plan, tz: household.timezone }
     },

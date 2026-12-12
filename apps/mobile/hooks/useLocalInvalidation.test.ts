@@ -57,7 +57,7 @@ describe('planInvalidation (local table -> query keys)', () => {
   })
 
   it('refreshes HouseholdContext when kv changes (current member, onboarding)', () => {
-    expect(planInvalidation(['kv'])).toEqual({ keys: ['screensaver-settings'], household: true })
+    expect(planInvalidation(['kv'])).toEqual({ keys: ['screensaver-settings', 'time-format'], household: true })
   })
 
   it('has a key family for pantry_items', () => {
@@ -123,7 +123,7 @@ describe('createInvalidationBatcher (the hook flush)', () => {
     expect(plans).toEqual([]) // nothing yet: the listener only collects
     await Promise.resolve()
     expect(plans).toHaveLength(1)
-    expect([...plans[0].keys].sort()).toEqual(['list-detail', 'lists', 'screensaver-settings'])
+    expect([...plans[0].keys].sort()).toEqual(['list-detail', 'lists', 'screensaver-settings', 'time-format'])
     expect(plans[0].household).toBe(true)
   })
 

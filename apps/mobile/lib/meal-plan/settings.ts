@@ -350,14 +350,5 @@ export function effectiveStaples(settingsStaples: readonly string[], pantryStapl
   return out
 }
 
-/** `18:00` -> `6:00 PM`. Anything that is not HH:mm is returned as it is. */
-export function formatMealTime(time: string): string {
-  const m = HH_MM.exec(time)
-  if (!m) return time
-  const h = Number(m[1])
-  const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-  return `${hour12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`
-}
-
 /** Display name of a stored tag or name: 'gluten-free' -> 'Gluten-free'. */
 export const titleCase = (s: string): string => (s === '' ? s : s.charAt(0).toUpperCase() + s.slice(1))

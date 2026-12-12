@@ -52,6 +52,11 @@ export const KV_KEYS = {
    */
   screensaverSettings: 'screensaver.settings',
   /**
+   * How times are shown: 'auto' | '12h' | '24h' (lib/dates.ts TimeFormatPreference).
+   * Device preference (each wall iPad can differ); not in BACKUP_KV_KEYS. Absent means 12h.
+   */
+  timeFormat: 'time_format',
+  /**
    * Set while Erase all data still owes the deletion of its files (photos,
    * cached backup copies): JSON { at: erase time ISO, attempts }, written
    * INSIDE the erase transaction (lib/db/backup.ts eraseAll) and cleared once

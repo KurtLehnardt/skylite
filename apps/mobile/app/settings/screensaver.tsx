@@ -8,7 +8,7 @@ import { useScreensaver } from '../../components/display/ScreensaverProvider'
 import { PhotoSourceSettings } from '../../components/display/PhotoSourceSettings'
 import { useContentStyle } from '../../components/layout/ScreenContainer'
 import { requireAdminAccess } from '../../lib/pin-guard'
-import { hourLabel } from '../../lib/screensaver/hours'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import {
   IDLE_MINUTES_OPTIONS,
   KEEP_AWAKE_HINT,
@@ -19,11 +19,6 @@ import {
 } from '../../lib/screensaver/settings'
 import { useAppTheme, type Palette } from '../../theme'
 
-const HOURS_MODE_LABELS: Record<HoursMode, string> = {
-  always: 'Any time',
-  night: `Night only (${hourLabel(NIGHT_WINDOW.fromHour)} to ${hourLabel(NIGHT_WINDOW.toHour)})`,
-  custom: 'Choose hours',
-}
 const HOURS_MODE_ORDER: HoursMode[] = ['always', 'night', 'custom']
 
 const SOURCE_LABELS: Record<ScreensaverSource, string> = { clock: 'Clock and date', photos: 'Photos with clock' }
@@ -45,6 +40,12 @@ export default function ScreensaverSettingsScreen() {
   const contentStyle = useContentStyle('form')
   const { household } = useHousehold()
   const { settings, loading, update } = useScreensaverSettings()
+  const { formatHour: hourLabel } = useTimeFormat()
+  const HOURS_MODE_LABELS: Record<HoursMode, string> = {
+    always: 'Any time',
+    night: `Night only (${hourLabel(NIGHT_WINDOW.fromHour)} to ${hourLabel(NIGHT_WINDOW.toHour)})`,
+    custom: 'Choose hours',
+  }
   const { preview } = useScreensaver()
   const [saving, setSaving] = useState(false)
 

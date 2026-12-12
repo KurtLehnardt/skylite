@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useAppTheme } from '../../theme'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { useContentStyle } from '../../components/layout/ScreenContainer'
 import { appArchiveDeps, appEraseDeps, appUi, runRestoreFlow } from '../../components/backup/restoreFlow'
 import { useHousehold } from '../../contexts/HouseholdContext'
@@ -35,12 +36,6 @@ import { HOME_PATH, ONBOARDING_PATH } from '../../lib/shell/route'
 
 type Busy = null | 'backup' | 'restore' | 'erase'
 
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Never'
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? 'Unknown' : d.toLocaleString()
-}
-
 /**
  * Backup & Restore. "Back up now" is open to every profile (it changes
  * nothing). Restore and erase are gated in lib/backup/flows: by the parental
@@ -49,6 +44,12 @@ function formatDate(iso: string | null): string {
  */
 export default function DataSettingsScreen() {
   const { accent, colors } = useAppTheme()
+  const { formatDateTime } = useTimeFormat()
+  const formatDate = (iso: string | null): string => {
+    if (!iso) return 'Never'
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? 'Unknown' : formatDateTime(d)
+  }
   const contentStyle = useContentStyle('form')
   const router = useRouter()
   const { refresh, currentMember, household, onboardingComplete } = useHousehold()

@@ -6,6 +6,7 @@ import { MIN_TAP_TARGET, useAppTheme, type Palette } from '../../theme'
 import { useReduceMotion } from '../../hooks/useReduceMotion'
 import { useScreensaverPlaylist } from '../../hooks/useScreensaverPlaylist'
 import { useSlideshow } from '../../hooks/useSlideshow'
+import { DEFAULT_TIME_FORMAT, type TimeFormatPreference } from '../../lib/dates'
 import { formatClock, msToNextMinute } from '../../lib/screensaver/clock'
 import { BURN_IN_MARGIN, burnInPosition, burnInStep, placeBox, shouldGlide } from '../../lib/screensaver/burnin'
 import {
@@ -27,6 +28,8 @@ interface ScreensaverProps {
   visible: boolean
   /** The household timezone: the clock and date are shown in it. */
   tz: string
+  /** How the clock is written (12-hour, 24-hour or the device locale). Defaults to 12-hour. */
+  timeFormat?: TimeFormatPreference
   /** What to show and how (source, albums, interval, shuffle, caption). */
   settings: ScreensaverSettings
   /** Called by the tap that dismisses the overlay (and by VoiceOver's activate). */
@@ -63,7 +66,7 @@ const CAPTION_RESERVE = 96
  * slideshow store, the photo layers) mounts only while the overlay is up and
  * is released when it goes (see SlideshowLayers and lib/screensaver/slideshow).
  */
-export function Screensaver({ visible, tz, settings, onDismiss, onDismissed }: ScreensaverProps) {
+export function Screensaver({ visible, tz, timeFormat = DEFAULT_TIME_FORMAT, settings, onDismiss, onDismissed }: ScreensaverProps) {
   return (
     <Modal
       {...SCREENSAVER_MODAL_PROPS}
@@ -72,12 +75,12 @@ export function Screensaver({ visible, tz, settings, onDismiss, onDismissed }: S
       onRequestClose={onDismiss}
       onDismiss={onDismissed}
     >
-      {visible && <ScreensaverContent tz={tz} settings={settings} onDismiss={onDismiss} />}
+      {visible && <ScreensaverContent tz={tz} timeFormat={timeFormat} settings={settings} onDismiss={onDismiss} />}
     </Modal>
   )
 }
 
-function ScreensaverContent({ tz, settings, onDismiss }: Pick<ScreensaverProps, 'tz' | 'settings' | 'onDismiss'>) {
+function ScreensaverContent({ tz, timeFormat, settings, onDismiss }: Pick<ScreensaverProps, 'tz' | 'timeFormat' | 'settings' | 'onDismiss'>) {
   const { colors } = useAppTheme()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const reduceMotion = useReduceMotion()
@@ -95,7 +98,7 @@ function ScreensaverContent({ tz, settings, onDismiss }: Pick<ScreensaverProps, 
     return () => clearTimeout(id)
   }, [now])
 
-  const { time, date } = formatClock(now, tz)
+  const { time, date } = formatClock(now, tz, timeFormat ?? DEFAULT_TIME_FORMAT)
 
   // Hide the status bar for as long as the overlay is mounted.
   useEffect(() => {

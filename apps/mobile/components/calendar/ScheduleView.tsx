@@ -9,6 +9,7 @@ import {
 } from 'react-native'
 import { useAppTheme, type Palette } from '../../theme'
 import { MemberAvatarStack } from '../household/MemberAvatarStack'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { calendarFontSize, eventsOnDay } from '../../lib/calendar-layout'
 
@@ -68,23 +69,6 @@ function formatSectionDate(dateStr: string): string {
   return `${days[date.getDay()]}, ${months[date.getMonth()]} ${date.getDate()}`
 }
 
-function formatTime(dateStr: string): string {
-  const d = new Date(dateStr)
-  const h = d.getHours()
-  const m = d.getMinutes()
-  const ampm = h < 12 ? 'AM' : 'PM'
-  const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-  return `${hour12}:${m.toString().padStart(2, '0')} ${ampm}`
-}
-
-function formatTimeRange(event: CalendarEvent): string {
-  if (event.all_day) return 'All day'
-  const start = formatTime(event.start_time)
-  if (!event.end_time) return start
-  const end = formatTime(event.end_time)
-  return `${start} - ${end}`
-}
-
 function isSameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&
@@ -114,6 +98,7 @@ export default function ScheduleView({
   householdTimezone,
 }: ScheduleViewProps) {
   const { accent, colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const { breakpoint: bp } = useBreakpoint()
   const badgeFont = calendarFontSize(10, bp)
@@ -190,6 +175,14 @@ export default function ScheduleView({
     [accent, colors.primaryLight, badgeFont, styles]
   )
 
+  const eventTimes = useCallback(
+    (event: CalendarEvent): string => {
+      if (event.all_day) return 'All day'
+      return timeFmt.formatTimeRange(new Date(event.start_time), event.end_time ? new Date(event.end_time) : null)
+    },
+    [timeFmt]
+  )
+
   const renderItem = useCallback(
     ({ item }: { item: CalendarEvent & { _empty?: boolean } }) => {
       if (item._empty) {
@@ -205,12 +198,12 @@ export default function ScheduleView({
         <TouchableOpacity
           style={styles.eventItem}
           onPress={() => onSelectEvent(event)}
-          accessibilityLabel={`${event.title}, ${formatTimeRange(event)}${event.location ? `, at ${event.location}` : ''}${event.members?.name ? `, ${event.members.name}` : ''}`}
+          accessibilityLabel={`${event.title}, ${eventTimes(event)}${event.location ? `, at ${event.location}` : ''}${event.members?.name ? `, ${event.members.name}` : ''}`}
           accessibilityRole="button"
         >
           <View style={[styles.colorDot, { backgroundColor: getEventColor(event, accent) }]} />
           <View style={styles.eventContent}>
-            <Text style={styles.eventTime}>{formatTimeRange(event)}</Text>
+            <Text style={styles.eventTime}>{eventTimes(event)}</Text>
             <Text style={styles.eventTitle} numberOfLines={1}>{event.title}</Text>
             {event.location && (
               <Text style={styles.eventLocation} numberOfLines={1}>{event.location}</Text>
@@ -224,7 +217,7 @@ export default function ScheduleView({
         </TouchableOpacity>
       )
     },
-    [onSelectEvent, accent, styles]
+    [onSelectEvent, accent, styles, eventTimes]
   )
 
   const renderFooter = useCallback(() => {
@@ -241,6 +234,7 @@ export default function ScheduleView({
       sections={sections}
       renderSectionHeader={renderSectionHeader}
       renderItem={renderItem}
+      extraData={timeFmt.preference}
       keyExtractor={(item) => item.id}
       stickySectionHeadersEnabled
       onEndReached={onLoadMore}

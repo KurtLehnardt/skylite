@@ -13,6 +13,7 @@ import { decideActionGate } from '../lib/pin-guard'
 import { appendPinDigit, canSubmitPin, deletePinDigit, pinDotCount, pinDotsLabel } from '../lib/pin-entry'
 import { logError } from '../lib/logger'
 import { useAppTheme, MIN_TAP_TARGET } from '../theme'
+import { useTimeFormat } from '../hooks/useTimeFormat'
 
 interface ParentalLockProps {
   visible: boolean
@@ -58,6 +59,7 @@ function formatWait(ms: number): string {
  */
 export function ParentalLock({ visible, title: modalTitle = 'Security PIN', onUnlock, onCancel, onActivity }: ParentalLockProps) {
   const { accent, colors } = useAppTheme()
+  const { formatDateTime } = useTimeFormat()
   const [mode, setMode] = useState<Mode>({ kind: 'checking' })
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
@@ -307,7 +309,7 @@ export function ParentalLock({ visible, title: modalTitle = 'Security PIN', onUn
 
             {lastResetAt != null && mode.kind === 'enter' ? (
               <Text style={[styles.resetLine, { color: colors.textSecondary }]}>
-                PIN last reset on {new Date(lastResetAt).toLocaleString()}
+                PIN last reset on {formatDateTime(new Date(lastResetAt))}
               </Text>
             ) : null}
 

@@ -6,6 +6,7 @@ import { acknowledgePinReset, getPinResetNotice, hasPinOrUnknown } from '../lib/
 import { isAdminMember, pinBanners } from '../lib/pin-guard'
 import { logError } from '../lib/logger'
 import { useAppTheme, MIN_TAP_TARGET } from '../theme'
+import { useTimeFormat } from '../hooks/useTimeFormat'
 
 // "No PIN" suggestion dismissed for this app session (all screens).
 let noPinDismissedThisSession = false
@@ -23,6 +24,7 @@ interface PinNoticeBannerProps {
 export function PinNoticeBanner({ suggestPin = false }: PinNoticeBannerProps) {
   const router = useRouter()
   const { colors, accent } = useAppTheme()
+  const { formatDateTime } = useTimeFormat()
   const { currentMember, members } = useHousehold()
   const [resetAtMs, setResetAtMs] = useState<number | null>(null)
   const [pinSet, setPinSet] = useState(true)
@@ -72,7 +74,7 @@ export function PinNoticeBanner({ suggestPin = false }: PinNoticeBannerProps) {
           accessibilityRole="alert"
         >
           <Text style={[styles.title, { color: colors.textPrimary }]}>
-            Security PIN reset on {new Date(resetAtMs).toLocaleString()}
+            Security PIN reset on {formatDateTime(new Date(resetAtMs))}
           </Text>
           <View style={styles.actions}>
             <TouchableOpacity

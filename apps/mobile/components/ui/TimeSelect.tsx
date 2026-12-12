@@ -1,8 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
-import { generate5MinIntervals } from '@skylite/shared';
 import { useAppTheme, MIN_TAP_TARGET, type Palette } from '../../theme';
-import { formatMealTime } from '../../lib/meal-plan/settings';
+import { useTimeFormat } from '../../hooks/useTimeFormat';
 
 interface Props {
   /** Visible name and accessibility prefix, e.g. "Dinner". */
@@ -16,18 +15,19 @@ interface Props {
   disabled?: boolean;
 }
 
-const INTERVALS = generate5MinIntervals();
 const ROW_HEIGHT = MIN_TAP_TARGET;
 
 /**
  * A time field: a button showing the time that opens a list of five-minute
- * steps, the same picker the event form uses (shared generate5MinIntervals, no
+ * steps, the same picker the event form uses (lib/dates timeOptions5Min, no
  * native module). The list opens scrolled to the chosen time.
  */
 export function TimeSelect({ label, value, onChange, open, onToggle, disabled }: Props) {
   const { accent, colors } = useAppTheme();
+  const { formatHHmm, timeOptions } = useTimeFormat();
+  const intervals = useMemo(() => timeOptions(), [timeOptions]);
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const index = INTERVALS.findIndex((i) => i.value === value);
+  const index = intervals.findIndex((i) => i.value === value);
 
   return (
     <View style={styles.field}>
@@ -38,11 +38,11 @@ export function TimeSelect({ label, value, onChange, open, onToggle, disabled }:
           onPress={onToggle}
           disabled={disabled}
           accessibilityRole="button"
-          accessibilityLabel={`${label} time: ${formatMealTime(value)}`}
+          accessibilityLabel={`${label} time: ${formatHHmm(value)}`}
           accessibilityHint="Opens a list of times"
           accessibilityState={{ expanded: open, disabled: !!disabled }}
         >
-          <Text style={styles.buttonText}>{formatMealTime(value)}</Text>
+          <Text style={styles.buttonText}>{formatHHmm(value)}</Text>
         </TouchableOpacity>
       </View>
       {open && (
@@ -51,7 +51,7 @@ export function TimeSelect({ label, value, onChange, open, onToggle, disabled }:
           nestedScrollEnabled
           contentOffset={{ x: 0, y: Math.max(0, index - 1) * ROW_HEIGHT }}
         >
-          {INTERVALS.map((interval) => {
+          {intervals.map((interval) => {
             const selected = interval.value === value;
             return (
               <TouchableOpacity
