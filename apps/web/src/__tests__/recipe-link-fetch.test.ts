@@ -1,13 +1,16 @@
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
+import net from 'node:net'
 import { PassThrough } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import type https from 'node:https'
 import type { ClientRequest } from 'node:http'
 import {
+  createDnsResolver,
   fetchRecipePage,
   pinnedLookup,
-  resolveVettedAddress,
+  resolveVettedAddresses,
+  type DnsQueryClient,
   RECIPE_IMPORT_USER_AGENT,
   type RequestFn,
   type ResolvedAddress,
@@ -88,7 +91,7 @@ const PAGE = '<html><head><title>Bread</title></head><body>hi</body></html>'
 
 describe('resolveVettedAddress (mock DNS)', () => {
   it('returns the address of a public name', async () => {
-    expect(await resolveVettedAddress('example.com', resolverFrom({ 'example.com': [PUBLIC] }))).toEqual(PUBLIC)
+    expect(await resolveVettedAddresses('example.com', resolverFrom({ 'example.com': [PUBLIC] }))).toEqual([PUBLIC])
   })
 
   it.each([
@@ -100,31 +103,138 @@ describe('resolveVettedAddress (mock DNS)', () => {
     [[{ address: 'fd00:ec2::254', family: 6 }]],
     [[{ address: '::ffff:192.168.0.1', family: 6 }]],
   ] as Array<[ResolvedAddress[]]>)('refuses a name that resolves to a private address: %j', async (addrs) => {
-    expect(await resolveVettedAddress('evil.example', resolverFrom({ 'evil.example': addrs }))).toBe('blocked_address')
+    expect(await resolveVettedAddresses('evil.example', resolverFrom({ 'evil.example': addrs }))).toBe('blocked_address')
   })
 
   it('refuses a name with a mix of public and private addresses, whatever the order', async () => {
     const mixed1 = resolverFrom({ 'mixed.example': [PUBLIC, { address: '10.0.0.1', family: 4 }] })
     const mixed2 = resolverFrom({ 'mixed.example': [{ address: '::1', family: 6 }, PUBLIC] })
-    expect(await resolveVettedAddress('mixed.example', mixed1)).toBe('blocked_address')
-    expect(await resolveVettedAddress('mixed.example', mixed2)).toBe('blocked_address')
+    expect(await resolveVettedAddresses('mixed.example', mixed1)).toBe('blocked_address')
+    expect(await resolveVettedAddresses('mixed.example', mixed2)).toBe('blocked_address')
   })
 
   it('treats no address or a lookup failure as a DNS error', async () => {
-    expect(await resolveVettedAddress('none.example', resolverFrom({ 'none.example': [] }))).toBe('dns')
-    expect(await resolveVettedAddress('gone.example', resolverFrom({}))).toBe('dns')
+    expect(await resolveVettedAddresses('none.example', resolverFrom({ 'none.example': [] }))).toBe('dns')
+    expect(await resolveVettedAddresses('gone.example', resolverFrom({}))).toBe('dns')
+  })
+})
+
+describe('createDnsResolver (c-ares A and AAAA)', () => {
+  function client(v4: string[] | Error, v6: string[] | Error, cancel = vi.fn()): DnsQueryClient & { cancel: typeof cancel } {
+    return {
+      resolve4: vi.fn(async () => {
+        if (v4 instanceof Error) throw v4
+        return v4
+      }),
+      resolve6: vi.fn(async () => {
+        if (v6 instanceof Error) throw v6
+        return v6
+      }),
+      cancel,
+    }
+  }
+  const noData = () => Object.assign(new Error('queryAaaa ENODATA'), { code: 'ENODATA' })
+
+  it('returns the A and AAAA records together', async () => {
+    const r = createDnsResolver(() => client(['93.184.215.14'], ['2606:2800:21f:cb07:6820:80da:af6b:8b2c']))
+    expect(await r('example.com')).toEqual([
+      { address: '93.184.215.14', family: 4 },
+      { address: '2606:2800:21f:cb07:6820:80da:af6b:8b2c', family: 6 },
+    ])
+  })
+
+  it('a family with no records is empty; the other is kept', async () => {
+    const r = createDnsResolver(() => client(['93.184.215.14'], noData()))
+    expect(await r('v4only.example')).toEqual([{ address: '93.184.215.14', family: 4 }])
+  })
+
+  it('fails when neither family answers', async () => {
+    const r = createDnsResolver(() => client(noData(), noData()))
+    await expect(r('gone.example')).rejects.toThrow()
+    expect(await resolveVettedAddresses('gone.example', r)).toBe('dns')
+  })
+
+  it('a CNAME chain that ends at a private address is refused (resolve4 returns the final A records)', async () => {
+    // www.example.com CNAME -> internal.corp.example -> 10.0.0.7: c-ares follows the chain and answers 10.0.0.7.
+    const r = createDnsResolver(() => client(['10.0.0.7'], noData()))
+    expect(await resolveVettedAddresses('www.example.com', r)).toBe('blocked_address')
+  })
+
+  it('a private AAAA record alongside a public A record is refused', async () => {
+    const r = createDnsResolver(() => client(['93.184.215.14'], ['fd00::1']))
+    expect(await resolveVettedAddresses('mixed.example', r)).toBe('blocked_address')
+  })
+
+  it('cancels the queries at the deadline, so a slow DNS server cannot hold the fetch', async () => {
+    const cancel = vi.fn()
+    const hanging: DnsQueryClient = { resolve4: () => new Promise(() => undefined), resolve6: () => new Promise(() => undefined), cancel }
+    const resolve = createDnsResolver(() => hanging)
+    const request = fakeRequest({})
+    const r = await fetchRecipePage('https://example.com/', { resolve, request, totalTimeoutMs: 40 })
+    expect(r).toMatchObject({ ok: false, error: 'timeout' })
+    expect(cancel).toHaveBeenCalled()
+    expect(request.calls).toHaveLength(0)
+  })
+
+  it('the default resolver is c-ares, not getaddrinfo', async () => {
+    const dns = await import('node:dns')
+    const lookup = vi.spyOn(dns.promises, 'lookup')
+    const resolve4 = vi.spyOn(dns.promises.Resolver.prototype, 'resolve4').mockResolvedValue(['93.184.215.14'])
+    const resolve6 = vi.spyOn(dns.promises.Resolver.prototype, 'resolve6').mockRejectedValue(noData())
+    try {
+      expect(await createDnsResolver()('example.com')).toEqual([{ address: '93.184.215.14', family: 4 }])
+      expect(lookup).not.toHaveBeenCalled()
+    } finally {
+      lookup.mockRestore()
+      resolve4.mockRestore()
+      resolve6.mockRestore()
+    }
   })
 })
 
 describe('pinnedLookup', () => {
-  it('answers with the vetted address for both lookup call shapes and never asks DNS', () => {
-    const lookup = pinnedLookup({ address: '93.184.215.14', family: 4 })
-    const plain = vi.fn()
-    lookup('anything.example', {}, plain)
-    expect(plain).toHaveBeenCalledWith(null, '93.184.215.14', 4)
+  const V4: ResolvedAddress = { address: '93.184.215.14', family: 4 }
+  const V6: ResolvedAddress = { address: '2606:2800:21f:cb07:6820:80da:af6b:8b2c', family: 6 }
+
+  it('answers with every vetted address for all:true and never asks DNS', () => {
+    const lookup = pinnedLookup([V6, V4])
     const all = vi.fn()
     lookup('anything.example', { all: true }, all)
-    expect(all).toHaveBeenCalledWith(null, [{ address: '93.184.215.14', family: 4 }])
+    expect(all).toHaveBeenCalledWith(null, [V6, V4])
+  })
+
+  it('the plain form answers with the first address of the asked family, or the first', () => {
+    const lookup = pinnedLookup([V6, V4])
+    const plain = vi.fn()
+    lookup('anything.example', {}, plain)
+    expect(plain).toHaveBeenCalledWith(null, V6.address, 6)
+    const four = vi.fn()
+    lookup('anything.example', { family: 4 }, four)
+    expect(four).toHaveBeenCalledWith(null, V4.address, 4)
+  })
+
+  it('falls back to IPv4 when the IPv6 address is unreachable (real sockets, happy eyeballs)', async () => {
+    // A server on 127.0.0.1 only. The pinned list puts ::1 first; nothing listens there.
+    const server = net.createServer((s) => s.end('hi'))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const { port } = server.address() as net.AddressInfo
+    try {
+      const lookup = pinnedLookup([
+        { address: '::1', family: 6 },
+        { address: '127.0.0.1', family: 4 },
+      ])
+      const remote = await new Promise<string>((resolve, reject) => {
+        const sock = net.connect({ host: 'pinned.test', port, lookup: lookup as unknown as net.LookupFunction, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 100 } as net.NetConnectOpts)
+        sock.once('connect', () => {
+          resolve(sock.remoteAddress ?? '')
+          sock.destroy()
+        })
+        sock.once('error', reject)
+      })
+      expect(remote).toBe('127.0.0.1')
+    } finally {
+      server.close()
+    }
   })
 })
 
@@ -153,6 +263,16 @@ describe('fetchRecipePage: connection', () => {
     const cb = vi.fn()
     ;(opts.lookup as unknown as (h: string, o: object, c: typeof cb) => void)('example.com', { all: true }, cb)
     expect(cb).toHaveBeenCalledWith(null, [PUBLIC])
+  })
+
+  it('pins every vetted address of a name, not only the first', async () => {
+    const V6: ResolvedAddress = { address: '2606:4700::6810:84e5', family: 6 }
+    const resolve = resolverFrom({ 'example.com': [V6, PUBLIC] })
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: HTML, body: PAGE } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request })).toMatchObject({ ok: true })
+    const cb = vi.fn()
+    ;(request.calls[0].lookup as unknown as (h: string, o: object, c: typeof cb) => void)('example.com', { all: true }, cb)
+    expect(cb).toHaveBeenCalledWith(null, [V6, PUBLIC])
   })
 
   it('DNS rebinding: the name is resolved once and the connection uses that first answer', async () => {

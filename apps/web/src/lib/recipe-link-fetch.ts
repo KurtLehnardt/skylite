@@ -8,11 +8,12 @@
  * 1. checkRecipeLinkForFetch (recipe-link-guard.ts): https only, port 443 only,
  *    no user name or password, no IP-literal host, no local or internal name,
  *    and never a Pinterest host (the guidance is shown instead).
- * 2. The name is resolved here, once. If ANY resolved address is not public
+ * 2. The name is resolved here, once, with c-ares (dns.promises.Resolver, A and
+ *    AAAA, CNAME chains followed), not getaddrinfo. If ANY resolved address is not public
  *    (ip-address-policy.ts: private, loopback, link-local, CGNAT, metadata,
  *    multicast, unspecified, ULA, IPv4-mapped private, ...) the link is refused.
- * 3. The connection goes to that vetted address and nowhere else: the request's
- *    `lookup` is replaced by one that returns only the vetted address, so there
+ * 3. The connection goes to the vetted addresses and nowhere else: the request's
+ *    `lookup` is replaced by one that returns only the vetted addresses, so there
  *    is no second DNS lookup that a rebinding name could answer differently.
  *    TLS still uses the host name for SNI and certificate verification.
  *
@@ -78,8 +79,11 @@ export interface ResolvedAddress {
   family: 4 | 6
 }
 
-/** Resolves a host name to every address it has. */
-export type Resolver = (hostname: string) => Promise<ResolvedAddress[]>
+/**
+ * Resolves a host name to every address it has. `signal` aborts at the
+ * deadline; a resolver should stop its queries then.
+ */
+export type Resolver = (hostname: string, signal?: AbortSignal) => Promise<ResolvedAddress[]>
 
 /** The slice of https.request this file uses; tests pass a fake. */
 export type RequestFn = (options: https.RequestOptions) => ClientRequest
@@ -103,50 +107,101 @@ function fail(code: LinkFetchErrorCode, message?: string): LinkFetchResult {
   return { ok: false, error: code, message: text }
 }
 
-/** The system resolver (getaddrinfo, the same one a normal connect would use), every address. */
-export const systemResolver: Resolver = async (hostname) => {
-  const all = await dns.promises.lookup(hostname, { all: true, verbatim: true })
-  return all
-    .filter((a) => a.family === 4 || a.family === 6)
-    .map((a) => ({ address: a.address, family: a.family as 4 | 6 }))
+/** Per-query DNS timeout and attempts (c-ares). The total timeout still bounds the whole lookup. */
+export const DNS_TIMEOUT_MS = 2_000
+export const DNS_TRIES = 2
+
+/** The slice of dns.promises.Resolver used here; tests pass a fake. */
+export interface DnsQueryClient {
+  resolve4(hostname: string): Promise<string[]>
+  resolve6(hostname: string): Promise<string[]>
+  cancel(): void
 }
 
 /**
- * Resolves the name and returns the address to connect to, or a failure code.
- * Refuses the name when it has no address or when ANY address is not public: a
- * name that mixes a public and a private address must not get a second chance.
+ * A Resolver built on dns.promises.Resolver (c-ares): resolve4 and resolve6 in
+ * parallel, each with its own timeout and retry count. Unlike dns.lookup
+ * (getaddrinfo), these queries do not occupy a libuv threadpool thread, so a
+ * slow DNS server cannot tie the pool up; at the deadline the queries are
+ * cancelled. c-ares follows a CNAME chain and returns the final A and AAAA
+ * records, which are what gets vetted. /etc/hosts is not consulted.
+ *
+ * A family with no records (ENODATA, ENOTFOUND) is simply empty. If one family
+ * fails some other way (a timeout) the other family's addresses are still
+ * used: only vetted addresses are ever connected to, so a missing answer can
+ * only narrow the choice. If neither family answers, the lookup fails.
  */
-export async function resolveVettedAddress(hostname: string, resolve: Resolver): Promise<ResolvedAddress | LinkFetchErrorCode> {
+export function createDnsResolver(makeClient: () => DnsQueryClient = () => new dns.promises.Resolver({ timeout: DNS_TIMEOUT_MS, tries: DNS_TRIES })): Resolver {
+  return async (hostname, signal) => {
+    const client = makeClient()
+    const onAbort = () => client.cancel()
+    if (signal?.aborted) {
+      client.cancel()
+      throw new Error('aborted')
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      const [v4, v6] = await Promise.allSettled([client.resolve4(hostname), client.resolve6(hostname)])
+      const out: ResolvedAddress[] = []
+      if (v4.status === 'fulfilled') for (const a of v4.value) out.push({ address: a, family: 4 })
+      if (v6.status === 'fulfilled') for (const a of v6.value) out.push({ address: a, family: 6 })
+      if (out.length === 0 && v4.status === 'rejected' && v6.status === 'rejected') throw new Error('dns')
+      return out
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+    }
+  }
+}
+
+export const systemResolver: Resolver = createDnsResolver()
+
+/**
+ * Resolves the name and returns every address to connect to, or a failure
+ * code. Refuses the name when it has no address or when ANY address is not
+ * public: a name that mixes a public and a private address must not get a
+ * second chance.
+ */
+export async function resolveVettedAddresses(hostname: string, resolve: Resolver, signal?: AbortSignal): Promise<ResolvedAddress[] | LinkFetchErrorCode> {
   let addresses: ResolvedAddress[]
   try {
-    addresses = await resolve(hostname)
+    addresses = await resolve(hostname, signal)
   } catch {
     return 'dns'
   }
   if (!Array.isArray(addresses) || addresses.length === 0) return 'dns'
   for (const a of addresses) if (!a || !isPublicIpAddress(a.address)) return 'blocked_address'
-  const first = addresses[0]
-  return { address: first.address, family: first.family === 6 ? 6 : 4 }
+  return addresses.map((a) => ({ address: a.address, family: a.family === 6 ? 6 : 4 }))
 }
 
 type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
 
 /**
- * A `lookup` for net/tls connect that always answers with the vetted address and
- * never consults DNS. Handles both call shapes: `all: true` (used by Node's
- * happy-eyeballs connect) wants an array, the plain form wants (address, family).
+ * A `lookup` for net/tls connect that always answers with the vetted addresses
+ * and never consults DNS. `all: true` (Node's happy-eyeballs connect) gets
+ * every vetted address, so IPv4 is still tried when IPv6 is unreachable. The
+ * plain form gets the first vetted address of the asked family, or the first.
  */
-export function pinnedLookup(pin: ResolvedAddress) {
+export function pinnedLookup(pins: ResolvedAddress[]) {
+  const list = pins.map((p) => ({ address: p.address, family: p.family }))
   return (_hostname: string, options: LookupOptions | number | LookupCallback, callback?: LookupCallback): void => {
     const cb = (typeof options === 'function' ? options : callback) as LookupCallback
-    const all = typeof options === 'object' && options !== null && options.all === true
-    if (all) cb(null, [{ address: pin.address, family: pin.family }])
-    else cb(null, pin.address, pin.family)
+    const opts = typeof options === 'object' && options !== null ? options : {}
+    if (list.length === 0) {
+      cb(Object.assign(new Error('no vetted address'), { code: 'ENOTFOUND' }), '', 0)
+      return
+    }
+    if (opts.all === true) {
+      cb(null, list.map((a) => ({ ...a })))
+      return
+    }
+    const family = typeof options === 'number' ? options : opts.family
+    const pick = (family === 4 || family === 6 ? list.find((a) => a.family === family) : undefined) ?? list[0]
+    cb(null, pick.address, pick.family)
   }
 }
 
 /** The request options for one hop: the host name for TLS, the pinned address for the socket. */
-export function buildRequestOptions(url: URL, pin: ResolvedAddress): https.RequestOptions {
+export function buildRequestOptions(url: URL, pins: ResolvedAddress[]): https.RequestOptions {
   return {
     protocol: 'https:',
     hostname: url.hostname,
@@ -156,7 +211,9 @@ export function buildRequestOptions(url: URL, pin: ResolvedAddress): https.Reque
     // SNI and certificate verification are for the host name, not the IP.
     servername: url.hostname,
     rejectUnauthorized: true,
-    lookup: pinnedLookup(pin) as unknown as https.RequestOptions['lookup'],
+    lookup: pinnedLookup(pins) as unknown as https.RequestOptions['lookup'],
+    // Node 20+ connects with autoSelectFamily on by default, which asks the
+    // lookup for all addresses and tries every vetted one (IPv6 and IPv4).
     // A fresh connection every time: no pooled socket to some other address.
     agent: false,
     headers: {
@@ -168,11 +225,11 @@ export function buildRequestOptions(url: URL, pin: ResolvedAddress): https.Reque
   }
 }
 
-function sendRequest(url: URL, pin: ResolvedAddress, request: RequestFn, connectTimeoutMs: number, signal: AbortSignal): Promise<IncomingMessage> {
+function sendRequest(url: URL, pins: ResolvedAddress[], request: RequestFn, connectTimeoutMs: number, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     let req: ClientRequest
     try {
-      req = request(buildRequestOptions(url, pin))
+      req = request(buildRequestOptions(url, pins))
     } catch {
       reject(new LinkFetchFailure('network'))
       return
@@ -311,10 +368,10 @@ export async function fetchRecipePage(rawUrl: string, options: LinkFetchOptions 
       url.hash = ''
       if (hop > 0 && LOGIN_PATH.test(url.pathname)) return fail('needs_login')
 
-      const pin = await Promise.race([resolveVettedAddress(url.hostname, resolve), deadline])
-      if (typeof pin === 'string') return fail(pin)
+      const pins = await Promise.race([resolveVettedAddresses(url.hostname, resolve, controller.signal), deadline])
+      if (typeof pins === 'string') return fail(pins)
 
-      const res = await Promise.race([sendRequest(url, pin, request, connectTimeoutMs, controller.signal), deadline])
+      const res = await Promise.race([sendRequest(url, pins, request, connectTimeoutMs, controller.signal), deadline])
       const status = res.statusCode ?? 0
 
       if (status >= 300 && status < 400 && status !== 304) {

@@ -389,6 +389,9 @@ export function RecipeForm({
   // While a scan is in flight the mode tabs are locked, so the manual form and the
   // review screen can never show together.
   const busyScanning = isScanning || ocrRunning
+  // The tabs are also locked while a link import or a Paste Text parse is in
+  // flight, so a late answer can never overwrite fields the user moved on from.
+  const tabsLocked = busyScanning || isFetchingLink || isParsing
 
   // Drag-and-drop handlers for scan mode
   const [isDragOver, setIsDragOver] = useState(false)
@@ -448,7 +451,7 @@ export function RecipeForm({
             <button
               type="button"
               onClick={() => setMode('scan')}
-              disabled={busyScanning}
+              disabled={tabsLocked}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
                 mode === 'scan'
                   ? 'bg-primary text-primary-foreground'
@@ -461,7 +464,7 @@ export function RecipeForm({
             <button
               type="button"
               onClick={() => setMode('paste')}
-              disabled={busyScanning}
+              disabled={tabsLocked}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
                 mode === 'paste'
                   ? 'bg-primary text-primary-foreground'
@@ -474,7 +477,7 @@ export function RecipeForm({
             <button
               type="button"
               onClick={() => setMode('link')}
-              disabled={busyScanning}
+              disabled={tabsLocked}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
                 mode === 'link'
                   ? 'bg-primary text-primary-foreground'
@@ -487,7 +490,7 @@ export function RecipeForm({
             <button
               type="button"
               onClick={() => setMode('manual')}
-              disabled={busyScanning}
+              disabled={tabsLocked}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
                 mode === 'manual'
                   ? 'bg-primary text-primary-foreground'
@@ -790,7 +793,7 @@ export function RecipeForm({
                   role="status"
                   className="flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
                 >
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   <ul className="space-y-1">
                     {importNotes.map((n, i) => (
                       <li key={i}>{n}</li>

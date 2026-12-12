@@ -76,8 +76,21 @@ describe('importRecipeFromLink server action', () => {
     mockSingle.mockResolvedValue({ data: { id: 'm1' } })
     await importRecipeFromLink(form('www.example.com/bread'))
     expect(mockImport).toHaveBeenLastCalledWith('https://www.example.com/bread')
-    await importRecipeFromLink(form('http://example.com/bread'))
-    expect(mockImport).toHaveBeenLastCalledWith('http://example.com/bread')
+    expect(await importRecipeFromLink(form('http://example.com/bread'))).toMatchObject({ ok: false, error: 'invalid' })
+    expect(mockImport).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers a link the guard refuses without fetching and without using a rate-limit slot', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u5' } } })
+    mockSingle.mockResolvedValue({ data: { id: 'm1' } })
+    for (let i = 0; i < 10; i++) {
+      expect(await importRecipeFromLink(form('https://127.0.0.1/a'))).toMatchObject({ ok: false, error: 'invalid' })
+      expect(await importRecipeFromLink(form('https://example.com:8443/a'))).toMatchObject({ ok: false, error: 'invalid' })
+    }
+    expect(await importRecipeFromLink(form('https://pin.it/abc'))).toMatchObject({ ok: false, error: 'pinterest', alternativeLabel: 'Import from a photo' })
+    expect(mockImport).not.toHaveBeenCalled()
+    for (let i = 0; i < 5; i++) expect(await importRecipeFromLink(form()), `call ${i}`).toMatchObject({ ok: true })
+    expect(await importRecipeFromLink(form())).toMatchObject({ ok: false, error: 'rate_limited' })
   })
 
   it('refuses an empty or over-long link before fetching', async () => {
