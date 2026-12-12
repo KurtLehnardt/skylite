@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react'
 import { AccessibilityInfo, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { MIN_TAP_TARGET, spacing, useAppTheme, type Palette } from '../../theme'
 import { pinterestIpadGuidance } from '../../lib/recipe-import/sources'
+import { currentImportFeatures } from './importPhoto'
 
 interface PinterestGuidanceProps {
   /** Wording for the Paste text screen (it is about text, not links). Default: the web link screen's guidance. */
@@ -20,7 +21,7 @@ interface PinterestGuidanceProps {
 export function PinterestGuidance({ message, notice, onAlternative }: PinterestGuidanceProps) {
   const { accent, colors } = useAppTheme()
   const styles = useMemo(() => makeStyles(colors), [colors])
-  const guidance = pinterestIpadGuidance()
+  const guidance = pinterestIpadGuidance(currentImportFeatures())
   const title = notice ? 'This text has a Pinterest link' : 'That is a Pinterest link'
   const body = message ?? guidance.message
   // The card appears under a text box with VoiceOver focus elsewhere: say it aloud.

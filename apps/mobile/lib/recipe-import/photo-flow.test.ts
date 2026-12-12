@@ -12,6 +12,7 @@ import {
 } from './photo-flow'
 import { draftFromText } from './review'
 import type { OcrBlock } from './ocr-order'
+import { tilt } from './ocr-fixtures'
 
 const block = (text: string, x: number, y: number, width = 0.7): OcrBlock => ({ text, x, y, width, height: 0.02 })
 
@@ -118,6 +119,20 @@ describe('importTextFromPhoto', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('tilted photo through the flow', () => {
+  it('straightens a photo taken at an angle using the image size the recogniser reports', async () => {
+    const texts = Array.from({ length: 24 }, (_, i) => `line ${i + 1}`)
+    const level = texts.map((t, i) => block(t, 0.08, 0.1 + i * 0.03, 0.84))
+    const { deps } = makeDeps()
+    deps.recogniser = {
+      recognizeAsync: vi.fn().mockResolvedValue({ width: 3072, height: 2304, blocks: tilt(level, 6, 3072 / 2304).reverse() }),
+    }
+    const result = await importTextFromPhoto('library', deps)
+    expect(result.kind).toBe('text')
+    if (result.kind === 'text') expect(result.text.split('\n').filter(Boolean)).toEqual(texts)
   })
 })
 

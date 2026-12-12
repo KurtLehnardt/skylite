@@ -4,14 +4,21 @@
  * and removing the temporary copy of the picture. The flow itself is pure and
  * lives in lib/recipe-import/photo-flow.ts.
  */
+import { Linking } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import { deleteFileQuietly } from '../../lib/backup/cache-files'
 import { importTextFromPhoto, type PhotoImportDeps, type PhotoImportResult, type PhotoSource, type PickOutcome } from '../../lib/recipe-import/photo-flow'
+import { IMPORT_FEATURES, withPhotoAvailability, type ImportFeatures } from '../../lib/recipe-import/sources'
 import { getTextRecognition } from '../../modules/openslate-text-recognition'
 
 /** True when this build can read text from a photo (the native module is present). */
 export function photoRecognitionAvailable(): boolean {
   return getTextRecognition() !== null
+}
+
+/** The import flags for this build: photo import only where the text recognition module is present. */
+export function currentImportFeatures(): ImportFeatures {
+  return withPhotoAvailability(photoRecognitionAvailable(), IMPORT_FEATURES)
 }
 
 async function pickPhoto(source: PhotoSource): Promise<PickOutcome> {
@@ -42,4 +49,14 @@ export function pickRecipePhotoText(source: PhotoSource): Promise<PhotoImportRes
     discard: (uri) => void deleteFileQuietly(uri),
   }
   return importTextFromPhoto(source, deps)
+}
+
+/** Opens this app's page in iOS Settings (where the camera permission can be turned on). Never throws. */
+export async function openAppSettings(): Promise<boolean> {
+  try {
+    await Linking.openSettings()
+    return true
+  } catch {
+    return false
+  }
 }

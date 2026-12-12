@@ -7,7 +7,12 @@
  */
 import { requireOptionalNativeModule } from 'expo'
 
-/** One recognised line. Box values are fractions of the image (0 to 1), origin top left. */
+export interface NativePoint {
+  x: number
+  y: number
+}
+
+/** One recognised line. Box and corner values are fractions of the image (0 to 1), origin top left. */
 export interface NativeTextBlock {
   text: string
   x: number
@@ -15,6 +20,13 @@ export interface NativeTextBlock {
   width: number
   height: number
   confidence: number
+  /** The corners along the text direction: a tilted line has tilted corners. */
+  corners: {
+    topLeft: NativePoint
+    topRight: NativePoint
+    bottomLeft: NativePoint
+    bottomRight: NativePoint
+  }
 }
 
 export interface NativeRecognition {

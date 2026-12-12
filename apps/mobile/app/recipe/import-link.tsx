@@ -9,6 +9,7 @@ import { clearPendingDraft, hasPendingDraft, setPendingDraft } from '../../lib/r
 import { draftFromWeb } from '../../lib/recipe-import/web-draft'
 import { checkWebUrl, normalizeWebUrlInput } from '../../lib/recipe-import/url-policy'
 import { pinterestIpadGuidance } from '../../lib/recipe-import/sources'
+import { currentImportFeatures } from '../../components/recipes/importPhoto'
 import { PinterestGuidance } from '../../components/recipes/PinterestGuidance'
 
 /**
@@ -92,7 +93,7 @@ export default function ImportLinkScreen() {
 
   // Paste text and Import from a photo each have a screen of their own.
   const handlePinterestAlternative = () => {
-    const pathname = pinterestIpadGuidance().alternative === 'photo' ? '/recipe/import-photo' : '/recipe/import'
+    const pathname = pinterestIpadGuidance(currentImportFeatures()).alternative === 'photo' ? '/recipe/import-photo' : '/recipe/import'
     router.replace({ pathname, params: { host } })
   }
 

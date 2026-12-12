@@ -18,6 +18,9 @@ export type PickOutcome = { kind: 'picked'; uri: string } | { kind: 'cancelled' 
 
 /** What the native recogniser returns (a subset: boxes are fractions of the image, top left origin). */
 export interface RecognisedImage {
+  /** Pixel size of the image that was read (gives the aspect ratio for straightening). */
+  width?: number
+  height?: number
   blocks: readonly OcrBlock[]
 }
 
@@ -57,7 +60,8 @@ export async function importTextFromPhoto(source: PhotoSource, deps: PhotoImport
     if (picked.kind === 'denied') return { kind: 'denied', message: CAMERA_DENIED_MESSAGE }
     uri = picked.uri
     const result = await recogniser.recognizeAsync(uri, OCR_MAX_DIMENSION)
-    const text = blocksToText(Array.isArray(result?.blocks) ? result.blocks : [])
+    const aspect = result && result.width && result.height ? result.width / result.height : 1
+    const text = blocksToText(Array.isArray(result?.blocks) ? result.blocks : [], { aspect })
     if (text.trim() === '') return { kind: 'empty', message: NO_TEXT_MESSAGE }
     return { kind: 'text', text }
   } catch {

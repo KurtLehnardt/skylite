@@ -28,7 +28,7 @@ Contents:
 - The developer runs no server for this app, and the app sends nothing to the developer. The developer sees only what someone chooses to post in a GitHub issue and, if you turned on Share With App Developers in iOS, the crash reports and usage statistics Apple provides.
 - No analytics, no advertising, no tracking, no crash reporting, no remote push notifications.
 - Reminders are scheduled on the device itself.
-- The app contacts the internet only when you ask it to (a link you tap, a web page address you enter to import a recipe, or a reward picture address saved by an earlier version of the app or a restored backup). Photos, videos and reward pictures you choose from your device stay on the device. When you import a recipe from a photo, the text is read on the device and the photo is not uploaded or kept. They leave it only inside a backup file that you make with "Include photos" turned on and then choose to share. The full list is in [What the app sends over the network](#what-the-app-sends-over-the-network).
+- The app contacts the internet only when you ask it to (a link you tap, a web page address you enter to import a recipe, or a reward picture address saved by an earlier version of the app or a restored backup). Photos, videos and reward pictures you choose from your device stay on the device. They leave it only inside a backup file that you make with "Include photos" turned on and then choose to share. When you import a recipe from a photo, the text is read on the device and the photo is not uploaded or kept. The full list is in [What the app sends over the network](#what-the-app-sends-over-the-network).
 - You can erase everything at any time.
 
 ### What the app stores on your device

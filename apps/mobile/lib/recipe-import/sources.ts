@@ -32,6 +32,15 @@ export const IMPORT_FEATURES: ImportFeatures = {
   photo: true,
 }
 
+/**
+ * The flags with photo import limited to builds that can read a photo. Expo Go,
+ * Android and the web have no text recognition module, so there the menu and the
+ * Pinterest guidance offer Paste text instead of a photo entry that cannot work.
+ */
+export function withPhotoAvailability(photoAvailable: boolean, features: ImportFeatures = IMPORT_FEATURES): ImportFeatures {
+  return { ...features, photo: features.photo && photoAvailable }
+}
+
 /** The entries the menu shows, in order. */
 export function visibleImportSources(features: ImportFeatures = IMPORT_FEATURES): ImportSource[] {
   return IMPORT_SOURCES.filter((s) => features[s.id])

@@ -6,13 +6,15 @@ const picker = vi.hoisted(() => ({
   requestCameraPermissionsAsync: vi.fn(),
 }))
 const cache = vi.hoisted(() => ({ deleteFileQuietly: vi.fn() }))
+const linking = vi.hoisted(() => ({ openSettings: vi.fn() }))
 const native = vi.hoisted(() => ({ module: null as null | { recognizeAsync: ReturnType<typeof vi.fn> } }))
 
 vi.mock('expo-image-picker', () => picker)
+vi.mock('react-native', () => ({ Linking: linking }))
 vi.mock('../../lib/backup/cache-files', () => cache)
 vi.mock('../../modules/openslate-text-recognition', () => ({ getTextRecognition: () => native.module }))
 
-import { photoRecognitionAvailable, pickRecipePhotoText } from './importPhoto'
+import { currentImportFeatures, openAppSettings, photoRecognitionAvailable, pickRecipePhotoText } from './importPhoto'
 
 const asset = (uri = 'file:///cache/ImagePicker/p.jpg') => ({ canceled: false, assets: [{ uri }] })
 const recognised = { width: 100, height: 100, blocks: [{ text: 'Soup', x: 0.1, y: 0.1, width: 0.5, height: 0.05, confidence: 1 }] }
@@ -69,5 +71,31 @@ describe('pickRecipePhotoText', () => {
 
   it('reports availability when the module is present', () => {
     expect(photoRecognitionAvailable()).toBe(true)
+  })
+})
+
+describe('currentImportFeatures', () => {
+  it('turns photo import on when the native module is present', () => {
+    expect(currentImportFeatures().photo).toBe(true)
+  })
+
+  it('turns photo import off when the module is missing (Expo Go, Android, web), so the menu and the Pinterest guidance offer Paste text', () => {
+    native.module = null
+    const features = currentImportFeatures()
+    expect(features.photo).toBe(false)
+    expect(features.paste && features.file && features.web).toBe(true)
+  })
+})
+
+describe('openAppSettings', () => {
+  it('opens the app page in iOS Settings', async () => {
+    linking.openSettings.mockResolvedValue(undefined)
+    expect(await openAppSettings()).toBe(true)
+    expect(linking.openSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports false instead of throwing when Settings cannot be opened', async () => {
+    linking.openSettings.mockRejectedValue(new Error('no'))
+    expect(await openAppSettings()).toBe(false)
   })
 })

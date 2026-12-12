@@ -13,8 +13,8 @@ public class OpenSlateTextRecognitionModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OpenSlateTextRecognition")
 
-    // recognizeAsync(uri, maxDimension) -> { width, height, blocks: [{ text, x, y, width, height, confidence }] }
-    // Boxes are fractions of the image, origin at the top left.
+    // recognizeAsync(uri, maxDimension) -> { width, height, blocks: [{ text, x, y, width, height, confidence, corners }] }
+    // Boxes and corners are fractions of the image, origin at the top left.
     AsyncFunction("recognizeAsync") { (uri: String, maxDimension: Int) -> [String: Any] in
       return try Self.recognize(uri: uri, maxDimension: maxDimension)
     }
@@ -66,14 +66,22 @@ public class OpenSlateTextRecognitionModule: Module {
     for observation in request.results ?? [] {
       guard let best = observation.topCandidates(1).first else { continue }
       let box = observation.boundingBox
+      // Vision's origin is the bottom left; the app uses the top left. The corners follow the
+      // line itself, so a photo taken at an angle can be straightened on the JS side.
+      func point(_ p: CGPoint) -> [String: Double] { ["x": Double(p.x), "y": Double(1.0 - p.y)] }
       blocks.append([
         "text": best.string,
         "x": Double(box.minX),
-        // Vision's origin is the bottom left; the app uses the top left.
         "y": Double(1.0 - box.maxY),
         "width": Double(box.width),
         "height": Double(box.height),
         "confidence": Double(best.confidence),
+        "corners": [
+          "topLeft": point(observation.topLeft),
+          "topRight": point(observation.topRight),
+          "bottomLeft": point(observation.bottomLeft),
+          "bottomRight": point(observation.bottomRight),
+        ],
       ])
     }
     return ["width": image.width, "height": image.height, "blocks": blocks]

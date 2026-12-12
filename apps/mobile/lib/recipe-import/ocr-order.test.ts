@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blocksToText, detectColumnGap, orderBlocks, type OcrBlock } from './ocr-order'
+import { blocksToText, detectColumnGap, estimateSkew, orderBlocks, type OcrBlock } from './ocr-order'
+import { tilt } from './ocr-fixtures'
 
 const H = 0.02
 const line = (text: string, x: number, y: number, width = 0.4): OcrBlock => ({ text, x, y, width, height: H })
@@ -125,5 +126,98 @@ describe('detectColumnGap and two column pages', () => {
 describe('blocksToText', () => {
   it('joins the ordered lines with newlines', () => {
     expect(blocksToText([line('b', 0.1, 0.2, 0.6), line('a', 0.1, 0.1, 0.6)])).toBe('a\n\nb')
+  })
+})
+
+describe('tilted photos', () => {
+  const ASPECT = 4 / 3
+  // A dense single column page: 30 lines, a line pitch of 0.02, almost the full width.
+  const texts = Array.from({ length: 30 }, (_, i) => `step ${i + 1}`)
+  const level = texts.map((t, i) => line(t, 0.08, 0.1 + i * 0.027, 0.84))
+
+  it('measures the tilt of the page', () => {
+    expect(estimateSkew(tilt(level, 3, ASPECT), ASPECT) * (180 / Math.PI)).toBeCloseTo(3, 0)
+    expect(estimateSkew(tilt(level, -6, ASPECT), ASPECT) * (180 / Math.PI)).toBeCloseTo(-6, 0)
+    expect(estimateSkew(level, ASPECT)).toBe(0)
+  })
+
+  it('without corners a tilted page cannot be straightened (why the corners are returned)', () => {
+    const tiltedBoxesOnly = tilt(level, 6, ASPECT).map(({ corners: _c, ...rest }) => rest)
+    expect(orderBlocks(tiltedBoxesOnly, { aspect: ASPECT })).not.toEqual(texts)
+  })
+
+  for (const degrees of [3, 6, -3, -6]) {
+    it(`keeps ${degrees} degrees of tilt in reading order, one line per line`, () => {
+      const shuffled = tilt(level, degrees, ASPECT).reverse()
+      expect(orderBlocks(shuffled, { aspect: ASPECT }).filter(Boolean)).toEqual(texts)
+    })
+  }
+
+  it('reads a tilted two column page left column first', () => {
+    const left = column(['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8'], 0.06, 0.2, 0.4, 0.03)
+    const right = column(['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'], 0.54, 0.2, 0.4, 0.03)
+    for (const degrees of [3, 6]) {
+      const page = tilt([...right, ...left], degrees, ASPECT)
+      expect(orderBlocks(page, { aspect: ASPECT }).filter(Boolean), `${degrees} degrees`).toEqual([
+        'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8',
+      ])
+    }
+  })
+
+  it('leaves a level page with corners alone', () => {
+    const withCorners = tilt(level, 0, ASPECT)
+    expect(orderBlocks(withCorners, { aspect: ASPECT }).filter(Boolean)).toEqual(texts)
+  })
+})
+
+describe('headings that cross the gap, and uneven columns', () => {
+  it('lets a short centred title and a "Serves 4" line cross the gap', () => {
+    const left = column(['L1', 'L2', 'L3', 'L4', 'L5', 'L6'], 0.06, 0.3)
+    const right = column(['R1', 'R2', 'R3', 'R4', 'R5', 'R6'], 0.54, 0.3)
+    const title: OcrBlock = { text: 'Pancakes', x: 0.38, y: 0.1, width: 0.24, height: 0.04 }
+    const serves: OcrBlock = { text: 'Serves 4', x: 0.43, y: 0.2, width: 0.14, height: 0.02 }
+    const blocks = [...right, serves, ...left, title]
+    expect(detectColumnGap(blocks)).not.toBeNull()
+    expect(orderBlocks(blocks).filter(Boolean)).toEqual([
+      'Pancakes', 'Serves 4', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6',
+    ])
+  })
+
+  it('a heading line does not pull the first column lines below it into the wrong band', () => {
+    const title: OcrBlock = { text: 'Soup', x: 0.4, y: 0.1, width: 0.2, height: 0.04 }
+    const left = column(['L1', 'L2', 'L3', 'L4'], 0.06, 0.3)
+    const right = column(['R1', 'R2', 'R3', 'R4'], 0.54, 0.3)
+    expect(orderBlocks([title, ...right, ...left]).filter(Boolean)).toEqual(['Soup', 'L1', 'L2', 'L3', 'L4', 'R1', 'R2', 'R3', 'R4'])
+  })
+
+  it('reads a narrow ingredients column before the wide method column', () => {
+    const ingredients = column(['flour', 'sugar', 'butter', 'eggs', 'milk', 'salt'], 0.05, 0.2, 0.15, 0.03)
+    // The method is longer, wraps on a different pitch, and its lines are about as wide as three ingredient columns.
+    const method = column(
+      ['Mix the dry things.', 'Beat in the eggs.', 'Add the milk slowly.', 'Pour into a pan.', 'Bake for an hour.', 'Cool on a rack.', 'Slice and serve.', 'Store covered.'],
+      0.3,
+      0.2,
+      0.6,
+      0.0245
+    )
+    const blocks = [...method, ...ingredients]
+    expect(detectColumnGap(blocks)).not.toBeNull()
+    expect(orderBlocks(blocks).filter(Boolean)).toEqual([
+      'flour', 'sugar', 'butter', 'eggs', 'milk', 'salt',
+      'Mix the dry things.', 'Beat in the eggs.', 'Add the milk slowly.', 'Pour into a pan.',
+      'Bake for an hour.', 'Cool on a rack.', 'Slice and serve.', 'Store covered.',
+    ])
+  })
+
+  it('reads a narrow ingredients column beside a long method even when both sit on the same rows', () => {
+    const ingredients = column(['flour', 'sugar', 'butter', 'eggs', 'milk', 'salt'], 0.05, 0.2, 0.15)
+    const method = column(['Mix the dry things.', 'Beat in the eggs.', 'Add the milk slowly.', 'Pour into a pan.', 'Bake for an hour.', 'Cool on a rack.'], 0.3, 0.2, 0.6)
+    expect(orderBlocks([...method, ...ingredients]).filter(Boolean).slice(0, 7)).toEqual(['flour', 'sugar', 'butter', 'eggs', 'milk', 'salt', 'Mix the dry things.'])
+  })
+
+  it('does not treat a ragged column edge as a gap', () => {
+    const widths = [0.5, 0.2, 0.45, 0.15, 0.5, 0.3, 0.48, 0.1]
+    const blocks = widths.map((w, i) => line(`line ${i}`, 0.08, 0.1 + i * 0.03, w))
+    expect(detectColumnGap(blocks)).toBeNull()
   })
 })

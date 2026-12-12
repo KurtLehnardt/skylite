@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, Touc
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { MIN_TAP_TARGET, spacing, useAppTheme, type Palette } from '../../theme'
 import { useContentStyle } from '../../components/layout/ScreenContainer'
-import { pickRecipePhotoText } from '../../components/recipes/importPhoto'
+import { openAppSettings, pickRecipePhotoText } from '../../components/recipes/importPhoto'
 import { clearPendingDraft, hasPendingDraft, setPendingDraft } from '../../lib/recipe-import/draft'
 import { draftFromText } from '../../lib/recipe-import/review'
 import type { PhotoSource } from '../../lib/recipe-import/photo-flow'
@@ -25,6 +25,8 @@ export default function ImportPhotoScreen() {
   const [busy, setBusy] = useState(false)
   // A short message under the buttons: why nothing was read, or what to do next.
   const [message, setMessage] = useState<string | null>(null)
+  // The camera permission was refused: offer a way to the Settings page where it can be turned on.
+  const [cameraDenied, setCameraDenied] = useState(false)
   const canContinue = text.trim().length > 0 && !busy
   const continued = useRef(false)
   // Set at once on the first tap, before React re-renders, so a double tap opens one picker.
@@ -50,6 +52,7 @@ export default function ImportPhotoScreen() {
     running.current = true
     setBusy(true)
     setMessage(null)
+    setCameraDenied(false)
     try {
       const result = await pickRecipePhotoText(source)
       if (!mounted.current) return
@@ -65,6 +68,7 @@ export default function ImportPhotoScreen() {
         }
       } else if (result.kind !== 'cancelled') {
         setMessage(result.message)
+        setCameraDenied(result.kind === 'denied')
       }
     } finally {
       running.current = false
@@ -148,6 +152,16 @@ export default function ImportPhotoScreen() {
           <Text style={styles.message} accessibilityLiveRegion="polite">
             {message}
           </Text>
+        ) : null}
+        {cameraDenied ? (
+          <TouchableOpacity
+            style={[styles.button, { borderColor: accent, alignSelf: 'flex-start' }]}
+            onPress={() => void openAppSettings()}
+            accessibilityRole="button"
+            accessibilityLabel="Open Settings to allow the camera"
+          >
+            <Text style={[styles.buttonText, { color: accent }]}>Open Settings</Text>
+          </TouchableOpacity>
         ) : null}
         <TextInput
           style={styles.input}

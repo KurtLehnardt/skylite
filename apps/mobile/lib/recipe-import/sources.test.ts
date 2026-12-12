@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IMPORT_FEATURES, IMPORT_SOURCES, pinterestIpadGuidance, visibleImportSources } from './sources'
+import { IMPORT_FEATURES, IMPORT_SOURCES, pinterestIpadGuidance, visibleImportSources, withPhotoAvailability } from './sources'
 
 describe('import sources', () => {
   it('shows paste, file, web and photo today', () => {
@@ -43,5 +43,23 @@ describe('import sources', () => {
     const g = pinterestIpadGuidance({ ...IMPORT_FEATURES, photo: false })
     expect(g.alternative).toBe('paste')
     expect(g.alternativeLabel).toBe('Paste text')
+  })
+
+  it('hides the photo entry and offers Paste text when the build cannot read a photo', () => {
+    const features = withPhotoAvailability(false)
+    expect(visibleImportSources(features).map((s) => s.id)).toEqual(['paste', 'file', 'web'])
+    const g = pinterestIpadGuidance(features)
+    expect(g.alternative).toBe('paste')
+    expect(g.alternativeLabel).toBe('Paste text')
+    expect(g.message).not.toMatch(/photo/i)
+  })
+
+  it('keeps the photo entry when the build can read a photo', () => {
+    expect(withPhotoAvailability(true)).toEqual(IMPORT_FEATURES)
+    expect(visibleImportSources(withPhotoAvailability(true)).map((s) => s.id)).toContain('photo')
+  })
+
+  it('never switches photo on when its own flag is off', () => {
+    expect(withPhotoAvailability(true, { ...IMPORT_FEATURES, photo: false }).photo).toBe(false)
   })
 })
