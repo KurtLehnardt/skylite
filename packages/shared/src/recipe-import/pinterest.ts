@@ -76,14 +76,21 @@ function cleanHost(raw: string): string {
 
 /**
  * True for pinterest.com, regional hosts (pinterest.co.uk, pinterest.com.au,
- * pinterest.de, es.pinterest.com, ...), any subdomain of them, and pin.it
- * short links. Deliberately broad: any host with a `pinterest` label that is not
- * the last label counts, so an unlisted regional domain is still refused.
+ * pinterest.de, es.pinterest.com, ...), any subdomain of them, pin.it short
+ * links, and pinimg.com (Pinterest's image host).
+ *
+ * Fail-safe by design: any host with a `pinterest` label that is not the last
+ * label counts, wherever it sits. So an unlisted regional domain is still
+ * refused, and so is a look-alike such as pinterest.example.com or
+ * pinterest.com.evil.example. Refusing a rare unrelated host that merely has a
+ * `pinterest` label is the safe side of the trade: the only cost is a clearer
+ * message, while a miss would send a request to Pinterest.
  * Expects a host as the platform will resolve it (see normalizeHost on the iPad).
  */
 export function isPinterestHost(host: string): boolean {
   const h = cleanHost(host)
   if (h === 'pin.it' || h.endsWith('.pin.it')) return true
+  if (h === 'pinimg.com' || h.endsWith('.pinimg.com')) return true
   const labels = h.split('.')
   for (let i = 0; i < labels.length - 1; i++) if (labels[i] === 'pinterest') return true
   return false
@@ -177,4 +184,29 @@ export function pinterestGuidance(options: { platform: 'ipad' | 'web'; photoImpo
     alternative: photo ? 'photo' : 'paste',
     alternativeLabel: photo ? 'Import from a photo' : 'Paste text',
   }
+}
+
+/**
+ * True when the whole text, trimmed, is one Pinterest link and nothing else
+ * (what the Pinterest share sheet copies). A recipe or a message that merely
+ * contains a Pinterest link is not "only a link".
+ */
+export function isPinterestLinkOnly(text: string): boolean {
+  if (typeof text !== 'string') return false
+  const t = text.trim()
+  if (t === '' || t.length > 2048) return false
+  for (let i = 0; i < t.length; i++) if (isSeparator(t.charCodeAt(i))) return false
+  return detectPinterestLink(t) !== null
+}
+
+/**
+ * Wording for the Paste text screen, which is about text, not links: so it does
+ * not say "use Paste text". `onlyLink` is true when the whole text is one
+ * Pinterest link (nothing can be imported from it); false when a Pinterest link
+ * sits inside other text (a notice only, the text is still imported).
+ */
+export function pinterestPasteNotice(onlyLink: boolean): string {
+  return onlyLink
+    ? `${GUIDANCE_REASON} Open the pin in the Pinterest app or in Safari, tap through to the original recipe website, then copy the recipe text and paste it here. To import from a link, go back and choose From a web page.`
+    : 'This text has a Pinterest link in it. OpenSlate does not open Pinterest links, so only the text you pasted is read.'
 }

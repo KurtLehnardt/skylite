@@ -1,4 +1,4 @@
-import { detectPinterestLink } from '@skylite/shared'
+import { detectPinterestLink, isPinterestLinkOnly, pinterestPasteNotice } from '@skylite/shared'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
@@ -7,9 +7,6 @@ import { useContentStyle } from '../../components/layout/ScreenContainer'
 import { clearPendingDraft, hasPendingDraft, setPendingDraft } from '../../lib/recipe-import/draft'
 import { draftFromText } from '../../lib/recipe-import/review'
 import { PinterestGuidance } from '../../components/recipes/PinterestGuidance'
-
-/** A share message with a pin link is short. A long recipe that mentions Pinterest is still a recipe. */
-const MAX_PIN_MESSAGE_CHARS = 600
 
 /**
  * Paste text import. The paste itself uses the system menu (touch and hold in
@@ -23,9 +20,11 @@ export default function ImportPasteScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors])
   const contentStyle = useContentStyle('form')
   const [text, setText] = useState('')
-  // Pasted a pin link (or Pinterest's share text): never fetched, guidance shows instead.
-  const pinterest = text.trim().length <= MAX_PIN_MESSAGE_CHARS && detectPinterestLink(text) !== null
-  const canContinue = text.trim().length > 0 && !pinterest
+  // Only a bare Pinterest link blocks Continue (nothing can be read from it). A recipe that
+  // merely mentions or links to Pinterest still imports, with a notice.
+  const pinterestOnly = isPinterestLinkOnly(text)
+  const pinterestInside = !pinterestOnly && detectPinterestLink(text) !== null
+  const canContinue = text.trim().length > 0 && !pinterestOnly
   const continued = useRef(false)
 
   // Leaving without Continue must not leave a draft behind for a later screen.
@@ -90,7 +89,8 @@ export default function ImportPasteScreen() {
           autoFocus
           textAlignVertical="top"
         />
-        {pinterest ? <PinterestGuidance /> : null}
+        {pinterestOnly ? <PinterestGuidance message={pinterestPasteNotice(true)} /> : null}
+        {pinterestInside ? <PinterestGuidance notice message={pinterestPasteNotice(false)} /> : null}
       </ScrollView>
     </View>
   )

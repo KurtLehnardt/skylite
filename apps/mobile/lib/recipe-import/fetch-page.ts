@@ -16,6 +16,7 @@ import {
   extractRecipeFromHtml,
   HOME_PAGE_MESSAGE,
   detectPinterestLink,
+  homePageNotice,
   isHomePageWithoutRecipe,
   isWebExtractError,
   resolveWebUrl,
@@ -392,5 +393,8 @@ export async function importRecipeFromUrl(rawUrl: string, options: FetchPageOpti
   if (isWebExtractError(extracted)) {
     return { ok: false, error: extracted.error === 'too_large' ? 'too_large' : extracted.error, message: extracted.message }
   }
+  // A front page that really holds one recipe is kept; the review screen shows a note to check it.
+  const notice = homePageNotice(page.finalUrl, extracted)
+  if (notice) return { ok: true, recipe: { ...extracted, warnings: [...extracted.warnings, notice] } }
   return { ok: true, recipe: extracted }
 }

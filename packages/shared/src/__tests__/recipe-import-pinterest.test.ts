@@ -5,9 +5,12 @@ import {
   detectPinterestLink,
   isPinterestHost,
   pinterestGuidance,
+  isPinterestLinkOnly,
+  pinterestPasteNotice,
   extractRecipeFromHtml,
   isSiteRootUrl,
   isHomePageWithoutRecipe,
+  homePageNotice,
   HOME_PAGE_MESSAGE,
 } from '../recipe-import'
 
@@ -89,8 +92,18 @@ describe('detectPinterestLink: pins', () => {
 })
 
 describe('isPinterestHost', () => {
+  it('is fail-safe: any pinterest label that is not last counts, wherever it sits', () => {
+    for (const h of ['pinterest.example.com', 'pinterest.com.evil.example', 'a.b.pinterest.xyz.example']) {
+      expect(isPinterestHost(h), h).toBe(true)
+    }
+    expect(detectPinterestLink('https://pinterest.example.com/x')).toMatchObject({ host: 'pinterest.example.com' })
+    for (const h of ['pinterest', 'example.pinterest', 'xpinimg.com', 'pinimg.com.example', 'notpinimg.com']) {
+      expect(isPinterestHost(h), h).toBe(false)
+    }
+  })
+
   it('matches Pinterest hosts and pin.it', () => {
-    for (const h of ['pinterest.com', 'www.pinterest.com', 'pinterest.co.uk', 'pinterest.com.au', 'es.pinterest.com', 'pin.it', 'api.pinterest.com', 'PINTEREST.DE', 'pinterest.com.']) {
+    for (const h of ['pinterest.com', 'www.pinterest.com', 'pinterest.co.uk', 'pinterest.com.au', 'es.pinterest.com', 'pin.it', 'api.pinterest.com', 'PINTEREST.DE', 'pinterest.com.', 'pinimg.com', 'i.pinimg.com', 's.pinimg.com.']) {
       expect(isPinterestHost(h), h).toBe(true)
     }
     for (const h of ['example.com', 'notpinterest.com', 'pinterest', 'spin.it', 'pin.item.com', '']) {
@@ -217,9 +230,54 @@ describe('home page without a recipe', () => {
     expect(isHomePageWithoutRecipe(url, r)).toBe(false)
   })
 
+  it.each(['https://one-recipe.example/', 'https://one-recipe.example/#recipe', 'https://one-recipe.example/?name=banana-bread'])(
+    'a front page whose text is one real recipe is kept, with a notice (%s)',
+    (url) => {
+      for (const name of ['blog-text.html', 'blog-text-plain.html']) {
+        const r = extractRecipeFromHtml(load(name), url)
+        expect('error' in r, name).toBe(false)
+        expect(isHomePageWithoutRecipe(url, r), name).toBe(false)
+        expect(homePageNotice(url, r), name).toMatch(/home page of one-recipe\.example/)
+      }
+    },
+  )
+
+  it('no notice for a recipe page, an error, or a page with Recipe data at a deep path', () => {
+    const deep = 'https://one-recipe.example/stew/'
+    expect(homePageNotice(deep, extractRecipeFromHtml(load('blog-text.html'), deep))).toBeNull()
+    expect(homePageNotice('https://one-recipe.example/', extractRecipeFromHtml(load('not-recipe.html'), 'https://one-recipe.example/'))).toBeNull()
+  })
+
   it('a login or paywall page at the root is not called a home page', () => {
     const url = 'https://example-kitchen.test/'
     expect(isHomePageWithoutRecipe(url, extractRecipeFromHtml(load('login.html'), url))).toBe(false)
     expect(isHomePageWithoutRecipe(url, extractRecipeFromHtml(load('paywall.html'), url))).toBe(false)
+  })
+})
+
+describe('isPinterestLinkOnly and the paste notice', () => {
+  it('is true only when the whole trimmed text is one Pinterest link', () => {
+    for (const t of ['https://pin.it/4abCdEf', '  https://www.pinterest.com/pin/123/\n', 'pin.it/abc', 'https://pinterest.co.uk/pin/9']) {
+      expect(isPinterestLinkOnly(t), t).toBe(true)
+    }
+    for (const t of [
+      '',
+      'Check this out https://pin.it/4abCdEf',
+      'https://pin.it/abc\nhttps://example.com/x',
+      'Banana bread\n3 bananas\nMix.\nSaved from https://www.pinterest.com/pin/1/',
+      'https://example.com/recipe',
+    ]) {
+      expect(isPinterestLinkOnly(t), t).toBe(false)
+    }
+    expect(isPinterestLinkOnly('https://pin.it/' + 'a'.repeat(3000))).toBe(false)
+  })
+
+  it('the paste wording never says "use Paste text"', () => {
+    for (const only of [true, false]) {
+      const m = pinterestPasteNotice(only)
+      expect(m).toMatch(/Pinterest/)
+      expect(m).not.toMatch(/use Paste text/i)
+    }
+    expect(pinterestPasteNotice(true)).toMatch(/From a web page/)
   })
 })

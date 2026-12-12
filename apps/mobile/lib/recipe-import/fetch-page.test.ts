@@ -383,6 +383,18 @@ describe('importRecipeFromUrl: home page', () => {
     expect(r).not.toMatchObject({ error: 'home_page' })
   })
 
+  it.each(['https://one-recipe.example/', 'https://one-recipe.example/#recipe', 'https://one-recipe.example/?name=banana-bread'])(
+    'keeps a front page whose text is one real recipe and adds a note (%s)',
+    async (u) => {
+      for (const name of ['blog-text.html', 'blog-text-plain.html']) {
+        const page = readFileSync(join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'src', '__tests__', 'fixtures', 'web', name), 'utf8')
+        const r = await importRecipeFromUrl(u, opts(async () => html200(page)))
+        expect(r.ok, name).toBe(true)
+        if (r.ok) expect(r.recipe.warnings.join(' '), name).toMatch(/home page of one-recipe\.example/)
+      }
+    },
+  )
+
   it('keeps a front page that has Recipe data', async () => {
     const r = await importRecipeFromUrl('https://example.com/', opts(async () => html200(RECIPE_HTML)))
     expect(r).toMatchObject({ ok: true })

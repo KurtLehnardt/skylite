@@ -1,28 +1,38 @@
-import React, { useMemo } from 'react'
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import React, { useEffect, useMemo } from 'react'
+import { AccessibilityInfo, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { MIN_TAP_TARGET, spacing, useAppTheme, type Palette } from '../../theme'
 import { pinterestIpadGuidance } from '../../lib/recipe-import/sources'
 
 interface PinterestGuidanceProps {
+  /** Wording for the Paste text screen (it is about text, not links). Default: the web link screen's guidance. */
+  message?: string
+  /** Notice only: the user can still continue. Changes the title. */
+  notice?: boolean
   /** Runs when the user taps the alternative (Paste text, or Import from a photo). Omit on the screen that already is the alternative. */
   onAlternative?: () => void
 }
 
 /**
- * Shown in place of an error when the pasted link or text is a Pinterest pin.
+ * Shown in place of an error when the pasted link or text is a Pinterest link.
  * The app never opens the pin: it explains how to get to the original recipe
  * website, and offers Paste text (or Import from a photo once that exists).
  */
-export function PinterestGuidance({ onAlternative }: PinterestGuidanceProps) {
+export function PinterestGuidance({ message, notice, onAlternative }: PinterestGuidanceProps) {
   const { accent, colors } = useAppTheme()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const guidance = pinterestIpadGuidance()
+  const title = notice ? 'This text has a Pinterest link' : 'That is a Pinterest link'
+  const body = message ?? guidance.message
+  // The card appears under a text box with VoiceOver focus elsewhere: say it aloud.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(`${title}. ${body}`)
+  }, [title, body])
   return (
     <View style={styles.card} accessibilityRole="alert" accessibilityLiveRegion="polite">
       <Text style={styles.title} accessibilityRole="header">
-        That is a Pinterest pin
+        {title}
       </Text>
-      <Text style={styles.body}>{guidance.message}</Text>
+      <Text style={styles.body}>{body}</Text>
       {onAlternative ? (
         <TouchableOpacity
           style={[styles.button, { borderColor: accent }]}

@@ -52,13 +52,26 @@ export function isSiteRootUrl(url: string): boolean {
 }
 
 /**
- * True when a page was read from a site's front page and carries no recipe
- * data: the extraction failed, or it fell back to the page text (no JSON-LD and
- * no microdata Recipe). `finalUrl` is the address that was actually read, after
- * redirects.
+ * True when a page was read from a site's front page and has no recipe to
+ * review: the extraction failed with not_a_recipe, or it fell back to the page
+ * text and found no ingredients or no steps. A front page whose text really is
+ * one recipe (some single-recipe blogs) is kept; see homePageNotice. `finalUrl`
+ * is the address that was actually read, after redirects.
  */
 export function isHomePageWithoutRecipe(finalUrl: string, result: WebExtractResult): boolean {
   if (!isSiteRootUrl(finalUrl)) return false
   if ('error' in result) return result.error === 'not_a_recipe'
-  return result.source === 'text'
+  if (result.source !== 'text') return false
+  return result.ingredients.length === 0 || result.steps.length === 0
+}
+
+/**
+ * A non-blocking note for a recipe that was read from a site's front page (and
+ * kept): the user should check it is the recipe they meant. Null otherwise.
+ */
+export function homePageNotice(finalUrl: string, result: WebExtractResult): string | null {
+  if (!isSiteRootUrl(finalUrl) || 'error' in result) return null
+  const m = /^https?:\/\/([^/?#:]+)/i.exec(finalUrl)
+  const host = m ? m[1].toLowerCase() : 'the site'
+  return `This link led to the home page of ${host}. Check that this is the recipe you wanted.`
 }

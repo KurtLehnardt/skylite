@@ -117,7 +117,7 @@ describe('web address policy', () => {
       const r = checkWebUrl(u)
       expect(r).toEqual({ ok: false, reason: 'pinterest', message: PINTEREST_MESSAGE })
     }
-    for (const u of ['https://PINTEREST.COM/pin/1', 'https://www.pinterest.com./pin/1', 'https://api.pinterest.com/url_shortener/x/redirect/', 'https://www.pin.it/x', 'https://www.pinterest.de:443/pin/1', 'https://www\u3002pinterest\u3002com/pin/1']) {
+    for (const u of ['https://PINTEREST.COM/pin/1', 'https://www.pinterest.com./pin/1', 'https://api.pinterest.com/url_shortener/x/redirect/', 'https://www.pin.it/x', 'https://i.pinimg.com/originals/a.jpg', 'https://pinterest.example.com/x', 'https://www.pinterest.de:443/pin/1', 'https://www\u3002pinterest\u3002com/pin/1']) {
       expect(checkWebUrl(u), u).toMatchObject({ ok: false, reason: 'pinterest' })
     }
     expect(PINTEREST_MESSAGE).toMatch(/Pinterest app or in Safari/)
