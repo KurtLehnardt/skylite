@@ -735,7 +735,7 @@ export function RecipeForm({
                     handleImportLink()
                   }
                 }}
-                placeholder="https://www.example.com/banana-bread"
+                placeholder="www.example.com/banana-bread"
                 className="mt-1"
               />
               <p className="mt-1 text-xs text-muted-foreground">

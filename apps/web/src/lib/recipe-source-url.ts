@@ -14,7 +14,6 @@
 export const MAX_SOURCE_URL_CHARS = 2048
 
 const URL_SHAPE = /^https?:\/\/[^\s/?#@\\]+(?:[/?#]\S*)?$/i
-// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 
 /** True when `v` is a source link this app stores and offers to open. */

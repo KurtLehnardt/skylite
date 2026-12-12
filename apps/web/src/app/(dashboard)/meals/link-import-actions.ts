@@ -45,8 +45,12 @@ export async function importRecipeFromLink(formData: FormData): Promise<LinkImpo
     }
   }
 
+  // "www.example.com/bread" with no scheme is read as https; any other scheme is checked (and refused) by the guard.
+  const trimmed = url.trim()
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed.replace(/^\/+/, '')}`
+
   try {
-    return await importRecipeFromUrl(url.trim())
+    return await importRecipeFromUrl(withScheme)
   } catch {
     // importRecipeFromUrl never throws; this keeps any surprise out of the response.
     return { ok: false, error: 'unavailable', message: 'That page could not be loaded.' }

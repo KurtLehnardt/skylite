@@ -71,6 +71,15 @@ describe('importRecipeFromLink server action', () => {
     expect(mockImport).toHaveBeenCalledWith('https://example.com/bread')
   })
 
+  it('reads a link without a scheme as https and leaves other schemes to the guard', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u4' } } })
+    mockSingle.mockResolvedValue({ data: { id: 'm1' } })
+    await importRecipeFromLink(form('www.example.com/bread'))
+    expect(mockImport).toHaveBeenLastCalledWith('https://www.example.com/bread')
+    await importRecipeFromLink(form('http://example.com/bread'))
+    expect(mockImport).toHaveBeenLastCalledWith('http://example.com/bread')
+  })
+
   it('refuses an empty or over-long link before fetching', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } } })
     mockSingle.mockResolvedValue({ data: { id: 'm1' } })
