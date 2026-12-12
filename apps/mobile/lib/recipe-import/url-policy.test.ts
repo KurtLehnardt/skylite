@@ -122,9 +122,9 @@ describe('web address policy', () => {
     }
     expect(PINTEREST_MESSAGE).toMatch(/Pinterest app or in Safari/)
     expect(PINTEREST_MESSAGE).toMatch(/share or copy that link/)
-    // Photo import is not on main yet, so Paste text is offered, not a photo.
-    expect(PINTEREST_MESSAGE).toMatch(/Paste text/)
-    expect(PINTEREST_MESSAGE).not.toMatch(/photo/i)
+    // Photo import is on (#153), so Import from a photo is offered, not Paste text.
+    expect(PINTEREST_MESSAGE).toMatch(/Import from a photo/)
+    expect(PINTEREST_MESSAGE).not.toMatch(/Paste text/)
     expect(checkWebUrl('https://\uFF50\uFF49\uFF4E\uFF54\uFF45\uFF52\uFF45\uFF53\uFF54.com/pin/1')).toMatchObject({ ok: false, reason: 'pinterest' })
     expect(isPinterestHost('notpinterest.com')).toBe(false)
     expect(isPinterestHost('example.com')).toBe(false)

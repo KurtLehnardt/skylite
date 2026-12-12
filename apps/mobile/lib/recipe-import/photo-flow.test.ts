@@ -7,6 +7,7 @@ import {
   RECOGNISE_FAILED_MESSAGE,
   importTextFromPhoto,
   type PhotoImportDeps,
+  type PhotoSource,
   type PickOutcome,
 } from './photo-flow'
 import { draftFromText } from './review'
@@ -14,15 +15,14 @@ import type { OcrBlock } from './ocr-order'
 
 const block = (text: string, x: number, y: number, width = 0.7): OcrBlock => ({ text, x, y, width, height: 0.02 })
 
-function makeDeps(over: Partial<PhotoImportDeps> & { blocks?: OcrBlock[]; picked?: PickOutcome } = {}) {
-  const recognizeAsync = vi.fn(async () => ({ blocks: over.blocks ?? [] }))
+function makeDeps(input: { blocks?: OcrBlock[]; picked?: PickOutcome } = {}) {
+  const recognizeAsync = vi.fn(async (_uri: string, _max: number) => ({ blocks: input.blocks ?? [] }))
+  const picked: PickOutcome = input.picked ?? { kind: 'picked', uri: 'file:///cache/ImagePicker/p.jpg' }
   const deps: PhotoImportDeps = {
     recogniser: { recognizeAsync },
-    pick: vi.fn(async () => over.picked ?? { kind: 'picked', uri: 'file:///cache/ImagePicker/p.jpg' }),
+    pick: vi.fn(async (_source: PhotoSource) => picked),
     discard: vi.fn(),
-    ...over,
   }
-  // `blocks` and `picked` are only test inputs.
   return { deps, recognizeAsync }
 }
 

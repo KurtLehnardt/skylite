@@ -90,11 +90,10 @@ export default function ImportLinkScreen() {
 
   const handleCancel = () => controller.current?.abort()
 
-  // Paste text has a screen of its own. Photo import has none yet: when it is switched on,
-  // go back to the screen with the Import button, whose menu lists it.
+  // Paste text and Import from a photo each have a screen of their own.
   const handlePinterestAlternative = () => {
-    if (pinterestIpadGuidance().alternative === 'paste') router.replace({ pathname: '/recipe/import', params: { host } })
-    else router.back()
+    const pathname = pinterestIpadGuidance().alternative === 'photo' ? '/recipe/import-photo' : '/recipe/import'
+    router.replace({ pathname, params: { host } })
   }
 
   return (

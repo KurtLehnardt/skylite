@@ -44,6 +44,8 @@ export function ImportButton({ host, confirmStart }: ImportButtonProps) {
       router.push({ pathname: '/recipe/import', params: { host } })
     } else if (id === 'web') {
       router.push({ pathname: '/recipe/import-link', params: { host } })
+    } else if (id === 'photo') {
+      router.push({ pathname: '/recipe/import-photo', params: { host } })
     } else if (id === 'file') {
       const result = await pickRecipeText()
       if (result.kind === 'error') Alert.alert('Could not import file', result.message)
