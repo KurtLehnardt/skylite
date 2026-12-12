@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import net from 'node:net'
+import http from 'node:http'
+import { afterEach } from 'vitest'
 import { PassThrough } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import type https from 'node:https'
@@ -215,7 +217,11 @@ describe('pinnedLookup', () => {
 
   it('falls back to IPv4 when the IPv6 address is unreachable (real sockets, happy eyeballs)', async () => {
     // A server on 127.0.0.1 only. The pinned list puts ::1 first; nothing listens there.
-    const server = net.createServer((s) => s.end('hi'))
+    const server = net.createServer((s) => {
+      // The client closes as soon as it connects; on Linux the server then reads ECONNRESET.
+      s.on('error', () => undefined)
+      s.end('hi')
+    })
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
     const { port } = server.address() as net.AddressInfo
     try {
@@ -225,11 +231,12 @@ describe('pinnedLookup', () => {
       ])
       const remote = await new Promise<string>((resolve, reject) => {
         const sock = net.connect({ host: 'pinned.test', port, lookup: lookup as unknown as net.LookupFunction, autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 100 } as net.NetConnectOpts)
+        sock.on('error', () => undefined)
         sock.once('connect', () => {
           resolve(sock.remoteAddress ?? '')
-          sock.destroy()
+          sock.end()
         })
-        sock.once('error', reject)
+        sock.once('close', () => reject(new Error('closed before connect')))
       })
       expect(remote).toBe('127.0.0.1')
     } finally {
@@ -470,5 +477,159 @@ describe('fetchRecipePage: size cap, timeouts and content type', () => {
 
   it('refuses an over-long address', async () => {
     expect(await fetchRecipePage(`https://example.com/${'a'.repeat(3000)}`, { resolve, request: fakeRequest({}) })).toMatchObject({ ok: false, error: 'invalid' })
+  })
+})
+
+describe('fetchRecipePage: a connection reset never escapes as an uncaught error', () => {
+  /**
+   * Real sockets: a local plain-HTTP server stands in for the site. The fake
+   * request maps the https options onto http.request to that server (the pinned
+   * lookup is replaced by 127.0.0.1); everything else, including the body
+   * reading and the error handling, is the production code.
+   */
+  const uncaught: unknown[] = []
+  const onUncaught = (e: unknown) => uncaught.push(e)
+  const servers: http.Server[] = []
+
+  afterEach(async () => {
+    for (const s of servers.splice(0)) await new Promise<void>((r) => s.close(() => r()))
+  })
+
+  async function serve(handler: (req: http.IncomingMessage, res: http.ServerResponse) => void): Promise<RequestFn> {
+    const server = http.createServer(handler)
+    server.on('clientError', () => undefined)
+    servers.push(server)
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const { port } = server.address() as net.AddressInfo
+    return ((opts: https.RequestOptions) =>
+      http.request({
+        ...opts,
+        protocol: 'http:',
+        port,
+        agent: undefined,
+        lookup: ((_h: string, o: { all?: boolean }, cb: (...a: unknown[]) => void) =>
+          o && o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)) as unknown as net.LookupFunction,
+      })) as RequestFn
+  }
+
+  /** Lets late socket events (the RST, close) arrive before checking. */
+  const settle = () => new Promise((r) => setTimeout(r, 100))
+
+  async function expectNoUncaught(run: () => Promise<unknown>) {
+    uncaught.length = 0
+    process.on('uncaughtException', onUncaught)
+    process.on('unhandledRejection', onUncaught)
+    try {
+      const result = await run()
+      await settle()
+      expect(uncaught).toEqual([])
+      return result
+    } finally {
+      process.off('uncaughtException', onUncaught)
+      process.off('unhandledRejection', onUncaught)
+    }
+  }
+
+  const resolve: Resolver = async () => [PUBLIC]
+
+  it('late errors on the request, the socket and the response after the fetch settled are absorbed (deterministic)', async () => {
+    const reset = () => Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', errno: -104, syscall: 'read' })
+    const emitters: { req?: EventEmitter; res?: PassThrough; socket?: EventEmitter } = {}
+    const request = ((opts: https.RequestOptions) => {
+      void opts
+      const req = new EventEmitter() as EventEmitter & { end: () => void; destroy: () => unknown }
+      emitters.req = req
+      req.destroy = () => req
+      req.end = () =>
+        setImmediate(() => {
+          const socket = new EventEmitter()
+          emitters.socket = socket
+          req.emit('socket', socket)
+          const res = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> }
+          emitters.res = res
+          res.statusCode = 200
+          res.headers = { 'content-type': 'text/html' }
+          req.emit('response', res)
+          res.end(PAGE)
+        })
+      return req as unknown as ClientRequest
+    }) as RequestFn
+    const r = await expectNoUncaught(async () => {
+      const out = await fetchRecipePage('https://example.com/', { resolve, request })
+      // Linux can deliver a reset after the body was read and the promise settled.
+      emitters.socket!.emit('error', reset())
+      emitters.req!.emit('error', reset())
+      emitters.req!.emit('error', reset())
+      emitters.res!.emit('error', reset())
+      return out
+    })
+    expect(r).toMatchObject({ ok: true, html: PAGE })
+  })
+
+  it('the server resets the connection in the middle of the body', async () => {
+    const request = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-length': '100000' })
+      res.write('<html><body>' + 'a'.repeat(5000))
+      setTimeout(() => res.socket?.resetAndDestroy(), 20)
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request }))
+    expect(r).toMatchObject({ ok: false, error: 'network' })
+  })
+
+  it('the server resets the connection in the middle of a gzip body', async () => {
+    const { gzipSync } = await import('node:zlib')
+    const body = gzipSync(Buffer.from('<html><body>' + 'b'.repeat(200_000)))
+    const request = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' })
+      res.write(body.subarray(0, Math.floor(body.length / 2)))
+      setTimeout(() => res.socket?.resetAndDestroy(), 20)
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request }))
+    expect(r).toMatchObject({ ok: false, error: 'network' })
+  })
+
+  it('the server resets the connection before sending headers', async () => {
+    const request = await serve((req) => {
+      req.socket.resetAndDestroy()
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request }))
+    expect(r).toMatchObject({ ok: false, error: 'network' })
+  })
+
+  it('a reset that arrives after the size cap stopped reading is ignored', async () => {
+    const request = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.write('x'.repeat(4000))
+      setTimeout(() => res.socket?.resetAndDestroy(), 30)
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request, maxBytes: 1000 }))
+    expect(r).toMatchObject({ ok: false, error: 'too_large' })
+  })
+
+  it('a reset that arrives after the total timeout is ignored', async () => {
+    const request = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.write('<html>')
+      setTimeout(() => res.socket?.resetAndDestroy(), 80)
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request, totalTimeoutMs: 40 }))
+    expect(r).toMatchObject({ ok: false, error: 'timeout' })
+  })
+
+  it('a reset after a redirect response was dropped is ignored', async () => {
+    let n = 0
+    const request = await serve((_req, res) => {
+      n++
+      if (n === 1) {
+        res.writeHead(302, { location: '/next', 'content-length': '50000' })
+        res.write('z'.repeat(1000))
+        setTimeout(() => res.socket?.resetAndDestroy(), 20)
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<html>ok</html>')
+    })
+    const r = await expectNoUncaught(() => fetchRecipePage('https://example.com/', { resolve, request }))
+    expect(r).toMatchObject({ ok: true, html: '<html>ok</html>', redirects: 1 })
   })
 })

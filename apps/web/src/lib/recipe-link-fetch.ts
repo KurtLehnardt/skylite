@@ -234,26 +234,44 @@ function sendRequest(url: URL, pins: ResolvedAddress[], request: RequestFn, conn
       reject(new LinkFetchFailure('network'))
       return
     }
+    let settled = false
     const connectTimer = setTimeout(() => req.destroy(new LinkFetchFailure('timeout')), connectTimeoutMs)
     const onAbort = () => req.destroy(new LinkFetchFailure('timeout'))
     signal.addEventListener('abort', onAbort, { once: true })
     const done = () => {
+      settled = true
       clearTimeout(connectTimer)
       signal.removeEventListener('abort', onAbort)
     }
-    req.once('socket', (socket) => {
-      socket.once('secureConnect', () => clearTimeout(connectTimer))
-    })
-    req.once('response', (res: IncomingMessage) => {
-      done()
-      resolve(res)
-    })
-    req.once('error', (err) => {
+    // Every emitter keeps an 'error' listener for its whole life, also after the
+    // promise settled or the stream was destroyed: a connection reset that
+    // arrives late (Linux reports ECONNRESET on read) must never become an
+    // uncaught exception that takes the server process down.
+    req.on('error', (err) => {
+      if (settled) return
       done()
       reject(err instanceof LinkFetchFailure ? err : new LinkFetchFailure(isDnsError(err) ? 'dns' : 'network'))
     })
+    req.on('socket', (socket) => {
+      socket.on('error', ignoreError)
+      socket.once('secureConnect', () => clearTimeout(connectTimer))
+    })
+    req.once('response', (res: IncomingMessage) => {
+      res.on('error', ignoreError)
+      if (settled) {
+        res.destroy()
+        return
+      }
+      done()
+      resolve(res)
+    })
     req.end()
   })
+}
+
+/** Keeps a stream's late error from becoming uncaught; the caller already reports the failure. */
+function ignoreError(): void {
+  // nothing to do
 }
 
 function isDnsError(err: unknown): boolean {
@@ -279,13 +297,20 @@ async function readBody(res: IncomingMessage, maxBytes: number, signal: AbortSig
     return 'too_large'
   }
   const encoding = header(res, 'content-encoding').trim().toLowerCase()
+  res.on('error', ignoreError)
   let stream: Readable = res
-  if (encoding === 'gzip' || encoding === 'x-gzip') stream = pipeline(res, zlib.createGunzip(), () => undefined)
-  else if (encoding === 'deflate') stream = pipeline(res, zlib.createInflate(), () => undefined)
-  else if (encoding === 'br') stream = pipeline(res, zlib.createBrotliDecompress(), () => undefined)
+  let decoder: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | null = null
+  if (encoding === 'gzip' || encoding === 'x-gzip') decoder = zlib.createGunzip()
+  else if (encoding === 'deflate') decoder = zlib.createInflate()
+  else if (encoding === 'br') decoder = zlib.createBrotliDecompress()
   else if (encoding !== '' && encoding !== 'identity') {
     res.destroy()
     throw new LinkFetchFailure('unavailable')
+  }
+  if (decoder) {
+    // A reset or a corrupt body errors the decoder; the read loop below reports it.
+    decoder.on('error', ignoreError)
+    stream = pipeline(res, decoder, ignoreError)
   }
   const onAbort = () => {
     stream.destroy(new LinkFetchFailure('timeout'))
