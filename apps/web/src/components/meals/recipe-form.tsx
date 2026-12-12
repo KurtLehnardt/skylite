@@ -2,7 +2,7 @@
 
 import { useState, useTransition, useRef, useCallback } from 'react'
 import { toast } from 'sonner'
-import { Plus, X, Loader2, Sparkles, ClipboardPaste, Camera, Upload, ImageIcon, ShieldCheck } from 'lucide-react'
+import { Plus, X, Loader2, Sparkles, ClipboardPaste, Camera, Upload, ImageIcon, ShieldCheck, Link2, ExternalLink, TriangleAlert } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { createRecipe, updateRecipe, parseRecipeText, extractRecipeFromPhoto, uploadRecipeImage } from '@/app/(dashboard)/meals/actions'
+import { importRecipeFromLink } from '@/app/(dashboard)/meals/link-import-actions'
+import { sourceUrlHost } from '@/lib/recipe-source-url'
 import type { Recipe, RecipeIngredient, GeneratedRecipe } from '@/types/database'
 import { decideScanFallback } from '@/lib/ocr/scan-fallback'
 import { useOcrScan } from './use-ocr-scan'
@@ -82,7 +84,7 @@ export function RecipeForm({
   const [isPending, startTransition] = useTransition()
 
   // Paste recipe state
-  const [mode, setMode] = useState<'scan' | 'paste' | 'manual'>(
+  const [mode, setMode] = useState<'scan' | 'paste' | 'link' | 'manual'>(
     recipe || initialData ? 'manual' : 'scan'
   )
   const [pasteText, setPasteText] = useState('')
@@ -93,6 +95,14 @@ export function RecipeForm({
   // 'manual', 'ai_generated' and 'imported'. `scanKind` only drives the badge.
   const [source, setSource] = useState<string>(initialData ? 'ai_generated' : 'manual')
   const [scanKind, setScanKind] = useState<'ai' | null>(null)
+
+  // Link import state. `sourceUrl` is the page the recipe was read from; it is
+  // saved with the recipe and shown on the recipe page.
+  const [linkUrl, setLinkUrl] = useState('')
+  const [isFetchingLink, startFetchingLink] = useTransition()
+  const [linkError, setLinkError] = useState<{ message: string; destination?: string; photoLabel?: string } | null>(null)
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null)
+  const [importNotes, setImportNotes] = useState<string[]>([])
 
   // Photo scan state
   const [isScanning, startScanning] = useTransition()
@@ -179,6 +189,8 @@ export function RecipeForm({
           )
           setTagsInput(result.recipe.tags.join(', '))
           setParsedByAI(true)
+          setSourceUrl(null)
+          setImportNotes([])
           setScanKind('ai')
           setSource('imported')
           setMode('manual')
@@ -255,9 +267,56 @@ export function RecipeForm({
         setTagsInput(result.recipe.tags.join(', '))
         setParsedByAI(true)
         setSource('ai_generated')
+        // Not from a link: drop any source link from an earlier link import.
+        setSourceUrl(null)
+        setImportNotes([])
         setMode('manual')
         toast.success('Recipe parsed successfully — review and save')
       }
+    })
+  }
+
+  function handleImportLink() {
+    if (!linkUrl.trim()) {
+      toast.error('Paste a link to a recipe page first')
+      return
+    }
+
+    setLinkError(null)
+    startFetchingLink(async () => {
+      const fd = new FormData()
+      fd.set('householdId', householdId)
+      fd.set('url', linkUrl.trim())
+
+      let result: Awaited<ReturnType<typeof importRecipeFromLink>>
+      try {
+        result = await importRecipeFromLink(fd)
+      } catch {
+        setLinkError({ message: 'The link could not be imported. Try again.' })
+        return
+      }
+      if (!result.ok) {
+        setLinkError({
+          message: result.message,
+          destination: result.destination,
+          photoLabel: result.error === 'pinterest' ? result.alternativeLabel : undefined,
+        })
+        return
+      }
+
+      const r = result.recipe
+      setTitle(r.title)
+      setDescription(r.description)
+      setIngredients(r.ingredients.length > 0 ? r.ingredients : [{ item: '', quantity: '', unit: '' }])
+      setInstructions(r.instructions.length > 0 ? r.instructions : [''])
+      setTagsInput(r.tags.join(', '))
+      setSourceUrl(r.sourceUrl)
+      setImportNotes([result.notice, ...result.warnings].filter((n): n is string => !!n))
+      setParsedByAI(false)
+      setScanKind(null)
+      setSource('imported')
+      setMode('manual')
+      toast.success('Recipe read from the page. Review it and save.')
     })
   }
 
@@ -284,6 +343,7 @@ export function RecipeForm({
       fd.set('instructions', JSON.stringify(validInstructions))
       fd.set('tags', tagsInput)
       fd.set('source', source)
+      if (!recipe && sourceUrl) fd.set('source_url', sourceUrl)
 
       if (recipe) {
         fd.set('recipeId', recipe.id)
@@ -410,6 +470,19 @@ export function RecipeForm({
             >
               <ClipboardPaste className="size-4" />
               Paste Text
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('link')}
+              disabled={busyScanning}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${
+                mode === 'link'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-transparent text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              <Link2 className="size-4" />
+              Paste a Link
             </button>
             <button
               type="button"
@@ -617,10 +690,115 @@ export function RecipeForm({
           </div>
         )}
 
+        {/* Link mode: the server downloads the page the user chose and reads the recipe */}
+        {mode === 'link' && !recipe && ocr.state.kind !== 'done' && (
+          <div className="space-y-4">
+            {linkError && (
+              <div role="alert" className="space-y-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+                <p>{linkError.message}</p>
+                {linkError.destination && (
+                  <p>
+                    This link led to <span className="font-medium">{linkError.destination}</span>.
+                  </p>
+                )}
+                {linkError.photoLabel && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setLinkError(null)
+                      setMode('scan')
+                    }}
+                    className="gap-1"
+                  >
+                    <Camera className="size-3" />
+                    {linkError.photoLabel}
+                  </Button>
+                )}
+              </div>
+            )}
+
+            <div>
+              <Label htmlFor="recipe-link">Link to a recipe page</Label>
+              <Input
+                id="recipe-link"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isFetchingLink) {
+                    e.preventDefault()
+                    handleImportLink()
+                  }
+                }}
+                placeholder="https://www.example.com/banana-bread"
+                className="mt-1"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Our server opens this page to read the recipe. Only the page address is sent to the site, with no
+                cookies or account details. Nothing is saved until you review the recipe and press Create Recipe.
+              </p>
+            </div>
+
+            <Button
+              onClick={handleImportLink}
+              disabled={isFetchingLink || !linkUrl.trim()}
+              className="w-full min-h-[48px] gap-2"
+            >
+              {isFetchingLink ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Reading the page...
+                </>
+              ) : (
+                <>
+                  <Link2 className="size-4" />
+                  Import from Link
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
         {/* Manual mode (existing form) */}
         {(mode === 'manual' || recipe) && ocr.state.kind !== 'done' && !ocrRunning && (
           <>
             <div className="space-y-4">
+              {!recipe && sourceUrl && (
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Imported from </span>
+                  <a
+                    href={sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    referrerPolicy="no-referrer"
+                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline break-all"
+                  >
+                    {sourceUrlHost(sourceUrl) ?? 'the page'}
+                    <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </a>
+                </p>
+              )}
+
+              {!recipe && importNotes.length > 0 && (
+                <div
+                  role="status"
+                  className="flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+                >
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                  <ul className="space-y-1">
+                    {importNotes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Title */}
               <div>
                 <Label htmlFor="recipe-title">Title *</Label>

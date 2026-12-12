@@ -2,7 +2,7 @@
 
 import { useTransition } from 'react'
 import { toast } from 'sonner'
-import { Pencil, Trash2 } from 'lucide-react'
+import { ExternalLink, Pencil, Trash2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { AddToGroceryButton } from '@/components/meals/add-to-grocery-button'
 import { deleteRecipe } from '@/app/(dashboard)/meals/actions'
 import type { Recipe, RecipeIngredient } from '@/types/database'
+import { sourceUrlHost } from '@/lib/recipe-source-url'
 
 interface RecipeDetailProps {
   recipe: Recipe
@@ -41,6 +42,10 @@ export function RecipeDetail({
     ? (recipe.instructions as string[])
     : []
 
+  // The page the recipe was imported from. Only a valid http(s) link is shown as a link.
+  const sourceUrl = recipe.source_url ?? null
+  const sourceHost = sourceUrlHost(sourceUrl)
+
   function handleDelete() {
     if (!confirm('Delete this recipe?')) return
     startTransition(async () => {
@@ -62,7 +67,24 @@ export function RecipeDetail({
         </DialogHeader>
 
         {recipe.description && (
-          <p className="text-sm text-muted-foreground">{recipe.description}</p>
+          <p className="text-sm text-muted-foreground whitespace-pre-line">{recipe.description}</p>
+        )}
+
+        {sourceUrl && sourceHost && (
+          <p className="text-sm">
+            <span className="text-muted-foreground">Source: </span>
+            <a
+              href={sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              referrerPolicy="no-referrer"
+              className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline break-all"
+            >
+              {sourceHost}
+              <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          </p>
         )}
 
         <div className="flex flex-wrap gap-1.5">

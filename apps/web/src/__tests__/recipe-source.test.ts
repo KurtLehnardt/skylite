@@ -30,7 +30,8 @@ describe('recipe source values', () => {
     const dir = join(__dirname, '..', '..', '..', '..', 'supabase', 'migrations')
     for (const f of readdirSync(dir).filter((n: string) => n.endsWith('.sql') && n > '00006')) {
       const sql = readFileSync(join(dir, f), 'utf8')
-      expect(/recipes[\s\S]{0,200}source[\s\S]{0,60}check/i.test(sql)).toBe(false)
+      // source(?!_url): the recipes.source column, not source_url (00045 adds that one with its own CHECK).
+      expect(/recipes[\s\S]{0,200}source(?!_url)[\s\S]{0,60}check/i.test(sql)).toBe(false)
     }
   })
 
