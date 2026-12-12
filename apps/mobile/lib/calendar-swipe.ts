@@ -34,3 +34,19 @@ export function swipeDelta(dx: number, dy: number): PeriodDelta | null {
   if (Math.abs(dx) <= Math.abs(dy) * SWIPE_DOMINANCE) return null
   return dx < 0 ? 1 : -1
 }
+
+/**
+ * VoiceOver and Switch Control cannot swipe the calendar body, so the period
+ * title also offers these two custom actions.
+ */
+export const PERIOD_ACTIONS = [
+  { name: 'nextPeriod', label: 'Next period' },
+  { name: 'previousPeriod', label: 'Previous period' },
+] as const
+
+/** The period change for a custom accessibility action name, or null for any other. */
+export function periodActionDelta(name: string): PeriodDelta | null {
+  if (name === 'nextPeriod') return 1
+  if (name === 'previousPeriod') return -1
+  return null
+}

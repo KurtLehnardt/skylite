@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldClaimSwipe, swipeDelta, SWIPE_THRESHOLD } from './calendar-swipe'
+import { PERIOD_ACTIONS, periodActionDelta, shouldClaimSwipe, swipeDelta, SWIPE_THRESHOLD } from './calendar-swipe'
 
 describe('swipeDelta', () => {
   it('swipe left goes to the next period, right to the previous', () => {
@@ -36,5 +36,14 @@ describe('shouldClaimSwipe', () => {
 
   it('does not claim a diagonal move', () => {
     expect(shouldClaimSwipe(20, 18)).toBe(false)
+  })
+})
+
+describe('periodActionDelta', () => {
+  it('maps the custom accessibility actions', () => {
+    expect(periodActionDelta('nextPeriod')).toBe(1)
+    expect(periodActionDelta('previousPeriod')).toBe(-1)
+    expect(periodActionDelta('activate')).toBeNull()
+    expect(PERIOD_ACTIONS.map((a) => a.label)).toEqual(['Next period', 'Previous period'])
   })
 })
