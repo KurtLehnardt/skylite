@@ -139,15 +139,19 @@ export interface CompleteForDeps<C> {
    * cannot happen.
    */
   alreadyDone: (taskId: string, memberId: string, sinceIso: string) => Promise<boolean>
-  /** repos.tasks.complete; resolves null when the member already completed it this day. */
-  complete: (taskId: string, memberId: string, opts: { onceSinceIso: string }) => Promise<C | null>
+  /**
+   * repos.tasks.complete; resolves null when the member already completed it
+   * this day. completedBy is who marked it done (schema v7): the actor.
+   */
+  complete: (taskId: string, memberId: string, opts: { onceSinceIso: string; completedBy: string | null }) => Promise<C | null>
   /** Name for the PIN prompt ("Mark done for Ann"). */
   targetName?: string
 }
 
 /**
  * Completes `task` for `targetId`, who earns the stars (the completion row's
- * member_id is the target, never the actor). Backstops, in order:
+ * member_id is the target, never the actor; completed_by is the actor).
+ * Backstops, in order:
  * 1. the target must be an active member (a removed member earns nothing);
  * 2. the target must be allowed to complete it: a member of a shared task
  *    (completionState canComplete), so a non-member is refused even by an
@@ -172,5 +176,8 @@ export async function completeTaskFor<C>(
   if (!self && !(await deps.requireAdmin(`Mark done for ${deps.targetName ?? 'a family member'}`))) {
     throw new AdminAccessDeniedError()
   }
-  return deps.complete(task.id, targetId, { onceSinceIso: deps.dayStartIso })
+  // completed_by (schema v7) records the actor: the target themselves for a
+  // self-completion, the parent for "Mark done for…", NULL when nobody is
+  // picked on this device (only reachable with admin access).
+  return deps.complete(task.id, targetId, { onceSinceIso: deps.dayStartIso, completedBy: deps.actorId ?? null })
 }

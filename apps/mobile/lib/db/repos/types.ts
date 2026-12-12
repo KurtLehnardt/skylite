@@ -322,11 +322,15 @@ export interface TasksRepo extends CrudRepo<TaskWithMembers, TaskCreate> {
    * star_value, read in the same statement (INSERT ... SELECT star_value FROM
    * tasks); callers cannot supply a star count. Rejects when the task does
    * not exist. Returns the completion row.
+   *
+   * `completedBy` (schema v7) is who marked it done: omitted, the member
+   * themselves; "Mark done for…" passes the acting member; null records
+   * nobody. A named actor must be an active member of the household.
    */
   complete(
     taskId: string,
     memberId: string,
-    opts?: { completedAt?: string; onceSinceIso?: undefined }
+    opts?: { completedAt?: string; onceSinceIso?: undefined; completedBy?: string | null }
   ): Promise<TaskCompletionRecord>
   /**
    * With `onceSinceIso` (UTC ISO, e.g. the household-day start from
@@ -338,7 +342,7 @@ export interface TasksRepo extends CrudRepo<TaskWithMembers, TaskCreate> {
   complete(
     taskId: string,
     memberId: string,
-    opts: { completedAt?: string; onceSinceIso: string }
+    opts: { completedAt?: string; onceSinceIso: string; completedBy?: string | null }
   ): Promise<TaskCompletionRecord | null>
   /** Remove a member's most recent completion of the task inside the given window. */
   uncomplete(taskId: string, memberId: string, sinceIso: string): Promise<boolean>
@@ -347,10 +351,11 @@ export interface TasksRepo extends CrudRepo<TaskWithMembers, TaskCreate> {
 /**
  * No stars_earned: like tasks.complete, create snapshots the task's current
  * star_value. task_id is required here; it only becomes null later, when the
- * task is deleted (ON DELETE SET NULL keeps the earned stars).
+ * task is deleted (ON DELETE SET NULL keeps the earned stars). completed_by
+ * defaults to member_id (see tasks.complete).
  */
 type TaskCompletionCreate = { task_id: string } & Pick<TaskCompletionRecord, 'member_id'> &
-  Partial<Pick<TaskCompletionRecord, 'id' | 'completed_at'>>
+  Partial<Pick<TaskCompletionRecord, 'id' | 'completed_at' | 'completed_by'>>
 
 /**
  * Every listFor* method returns completed_at desc. A completion whose task

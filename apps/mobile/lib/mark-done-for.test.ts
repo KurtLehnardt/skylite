@@ -217,4 +217,53 @@ describe('completeTaskFor', () => {
     await completeTaskFor(t, 'bo', deps(null))
     expect(requireAdmin).toHaveBeenCalledTimes(1)
   })
+
+  describe('completed_by (schema v7): who marked it done', () => {
+    const stored = async (taskId: string) =>
+      db.all<{ member_id: string; completed_by: string | null }>(
+        'SELECT member_id, completed_by FROM task_completions WHERE task_id = ? ORDER BY member_id',
+        [taskId]
+      )
+
+    it('a self-completion records the member themselves', async () => {
+      const t = await mk({ assigned_member_id: 'ann', memberIds: ['ann'] })
+      const c = await completeTaskFor(t, 'ann', deps('ann'))
+      expect(c).toMatchObject({ member_id: 'ann', completed_by: 'ann' })
+      expect(await stored(t.id)).toEqual([{ member_id: 'ann', completed_by: 'ann' }])
+    })
+
+    it('"Mark done for…" records the acting member, and the target earns the stars', async () => {
+      requireAdmin.mockResolvedValue(true)
+      const t = await mk({ assigned_member_id: 'ann', memberIds: ['ann', 'bo'] })
+      const c = await completeTaskFor(t, 'ann', deps('mom'))
+      expect(c).toMatchObject({ member_id: 'ann', completed_by: 'mom', stars_earned: 3 })
+      await completeTaskFor(t, 'bo', deps('bo'))
+      expect(await stored(t.id)).toEqual([
+        { member_id: 'ann', completed_by: 'mom' },
+        { member_id: 'bo', completed_by: 'bo' },
+      ])
+      expect((await repos.balances.forMember('mom')).balance).toBe(0)
+    })
+
+    it('a sibling crediting another (with admin access) is recorded as that sibling', async () => {
+      requireAdmin.mockResolvedValue(true)
+      const t = await mk()
+      await completeTaskFor(t, 'bo', deps('ann'))
+      expect(await stored(t.id)).toEqual([{ member_id: 'bo', completed_by: 'ann' }])
+    })
+
+    it('with nobody picked on the device, nobody is recorded (no guess)', async () => {
+      requireAdmin.mockResolvedValue(true)
+      const t = await mk()
+      await completeTaskFor(t, 'bo', deps(null))
+      expect(await stored(t.id)).toEqual([{ member_id: 'bo', completed_by: null }])
+    })
+
+    it('a denied PIN records nothing', async () => {
+      requireAdmin.mockResolvedValue(false)
+      const t = await mk()
+      await expect(completeTaskFor(t, 'bo', deps('ann'))).rejects.toBeInstanceOf(AdminAccessDeniedError)
+      expect(await stored(t.id)).toEqual([])
+    })
+  })
 })

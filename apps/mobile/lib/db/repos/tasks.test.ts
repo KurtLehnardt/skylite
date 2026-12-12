@@ -127,6 +127,56 @@ describe('complete / uncomplete', () => {
   })
 })
 
+describe('completed_by (schema v7)', () => {
+  beforeEach(async () => {
+    await db.exec(
+      `INSERT INTO members (id, household_id, name, color, sort_order, deleted_at) VALUES ('ex', 'h1', 'Ex', '#00f', 2, '2026-01-01T00:00:00.000Z')`
+    )
+  })
+
+  it('defaults to the member themselves (a self-completion), on complete and create', async () => {
+    const t = await task('Dishes')
+    expect(await repos.tasks.complete(t.id, 'ann')).toMatchObject({ member_id: 'ann', completed_by: 'ann' })
+    expect(await repos.taskCompletions.create({ task_id: t.id, member_id: 'bo' })).toMatchObject({ completed_by: 'bo' })
+  })
+
+  it('records another acting member, or nobody when null is given', async () => {
+    const t = await task('Dishes')
+    expect(await repos.tasks.complete(t.id, 'bo', { completedBy: 'ann' })).toMatchObject({ member_id: 'bo', completed_by: 'ann' })
+    expect(await repos.tasks.complete(t.id, 'bo', { completedBy: null })).toMatchObject({ member_id: 'bo', completed_by: null })
+    const since = householdDayWindow('Pacific/Auckland').startIso
+    expect(await repos.tasks.complete(t.id, 'ann', { onceSinceIso: since, completedBy: 'bo' })).toMatchObject({ completed_by: 'bo' })
+  })
+
+  it('every reader returns completed_by', async () => {
+    const t = await task('Dishes')
+    const c = await repos.tasks.complete(t.id, 'bo', { completedBy: 'ann' })
+    expect((await repos.taskCompletions.get(c.id))?.completed_by).toBe('ann')
+    expect((await repos.taskCompletions.listForTask(t.id))[0].completed_by).toBe('ann')
+    expect((await repos.taskCompletions.listForMember('bo'))[0].completed_by).toBe('ann')
+    expect((await repos.taskCompletions.listForHousehold('h1'))[0].completed_by).toBe('ann')
+    const [withCompletions] = await repos.tasks.listWithCompletions('h1')
+    expect(withCompletions.completions[0]).toEqual(c)
+  })
+
+  it('refuses a removed or unknown actor and records nothing', async () => {
+    const t = await task('Dishes')
+    await expect(repos.tasks.complete(t.id, 'bo', { completedBy: 'ex' })).rejects.toThrow(/actor ex is missing, removed/)
+    await expect(repos.tasks.complete(t.id, 'bo', { completedBy: 'ghost' })).rejects.toThrow(/actor ghost/)
+    const since = householdDayWindow('Pacific/Auckland').startIso
+    await expect(repos.tasks.complete(t.id, 'bo', { onceSinceIso: since, completedBy: 'ghost' })).rejects.toThrow(/actor ghost/)
+    expect(await repos.taskCompletions.listForTask(t.id)).toEqual([])
+  })
+
+  it('cannot be changed afterwards (the same value is a no-op)', async () => {
+    const t = await task('Dishes')
+    const c = await repos.tasks.complete(t.id, 'bo', { completedBy: 'ann' })
+    await expect(repos.taskCompletions.update(c.id, { completed_by: 'bo' })).rejects.toThrow(/completed_by cannot be changed/)
+    await expect(repos.taskCompletions.update(c.id, { completed_by: null })).rejects.toThrow(/completed_by cannot be changed/)
+    expect(await repos.taskCompletions.update(c.id, { completed_by: 'ann' })).toEqual(c)
+  })
+})
+
 describe('once per household day', () => {
   const tz = 'Pacific/Auckland'
   const day1 = new Date('2026-12-05T20:00:00.000Z') // Dec 6, 09:00 in Auckland
