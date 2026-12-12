@@ -1,6 +1,6 @@
 # OpenSlate Privacy Policy
 
-Effective date: 2026-12-11
+Effective date: 2026-12-12
 
 OpenSlate is an open-source family organizer: calendar, tasks and rewards, lists, meals and recipes. This repository holds two separate products:
 
@@ -161,7 +161,7 @@ This part covers the web app in `apps/web`. It is open-source software that you 
 Everything below is stored in the operator's Supabase project (a Postgres database, plus Supabase Storage for files).
 
 - **Accounts:** sign-up and sign-in use Supabase Auth with an email address and password.
-- **Household data:** household name, time zone, location (a ZIP code or city name, used for weather), sleep hours, settings; members (name, email, role, color, avatar address); events; tasks and completions; lists and items; rewards and redemptions; recipes and meals.
+- **Household data:** household name, time zone, location (a ZIP code or city name, used for weather), sleep hours, settings; members (name, email, role, color, avatar address); events; tasks and completions; lists and items; rewards and redemptions; recipes and meals. A recipe imported from a web page link keeps that page's address as its source link, shown on the recipe.
 - **Parental lock PIN:** stored as a salted hash in the household record.
 - **Photos and videos, albums:** uploaded files go to a private Supabase Storage bucket named `media`.
 - **Imports:** files you upload for import, and the text of forwarded emails including the sender and subject, kept in a private Supabase Storage bucket named `imports`.
@@ -193,6 +193,7 @@ The web app contacts a service only when the operator has configured it (by sett
 | Stripe | When the operator turned on paid plans and someone starts checkout | The signed-in account's email address, the household and user ids, and the chosen plan. |
 | Inbound email service | When someone forwards an email to the household's import address (`import-...@import.skylite.app`) | The whole forwarded email goes to whoever runs that mail domain and sends it on to the web app (the route reads SendGrid Inbound Parse format). On a self-hosted copy, that is whoever runs the domain you set up. |
 | Calendar feed (ICS) servers | When someone adds an ICS calendar address | The operator's server downloads the address you entered. |
+| The website of a recipe link you paste | When you use Paste a Link in the new recipe dialog | The operator's server (not your browser) downloads that one page, and any page it redirects to, from the website you chose. The site sees a request from the server's IP address with the User-Agent `OpenSlate/1.0 (recipe import; +https://github.com/KurtLehnardt/OpenSlate)`; no cookies, no login and none of your household data are sent. The server waits at most 15 seconds, reads at most 2 MB, accepts only web pages (HTML) and only `https://` addresses on the standard port, and refuses addresses that point at a private or internal network. The page is read on the server and not kept; the recipe is saved only if you press Create Recipe after checking it, with the page address as its source link. Pictures on the page are not downloaded. Pinterest links are never fetched: you are asked to open the pin and paste the original recipe site's link instead. Each account can import a limited number of links per minute and per hour. |
 | Browser push services (Apple, Google, Mozilla) | When someone turns on web push | Encrypted notification payloads, through the subscription endpoint the browser gave. |
 
 The page fonts are requested through Next.js, which downloads them at build time and serves them from the app's own address.
@@ -231,6 +232,7 @@ OpenSlate has no email address. Ask privacy questions, or report a problem with 
 | 2026-12-09 | Recipe import from a web page: the app fetches the page whose address you enter, directly from your device. |
 | 2026-12-11 | Recipes have an optional source link (stored on the device and in backups) that opens in a browser when you tap it; imported recipes keep the page address there instead of in the description. |
 | 2026-12-11 | Backups can optionally include photos, videos and reward pictures ("Include photos", off by default). Photos leave the device only inside a backup file you choose to share. |
+| 2026-12-12 | Web app: recipe import from a pasted link. The operator's server fetches the page whose address you paste, and the recipe keeps that address as its source link. |
 | 2026-12-12 | The photo picker also offers short videos, and the screensaver plays videos from its albums on the device, muted unless you turn the sound on. Videos stay on the device, are in a backup only with Include photos, and are never uploaded. |
 
 ---
