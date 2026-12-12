@@ -19,6 +19,7 @@ import { rescheduleNotifications } from '../../hooks/useNotificationScheduler'
 import { useAppTheme, type Palette } from '../../theme'
 import { ScreenContainer } from '../../components/layout/ScreenContainer'
 import { useTwoPane } from '../../components/layout/TwoPane'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { usePaneWidth } from '../../components/layout/PaneWidthContext'
 import { breakpoint as breakpointFor } from '../../lib/layout'
@@ -117,6 +118,7 @@ function PermissionBanner({
 
 export default function NotificationPreferencesScreen() {
   const { accent, colors } = useAppTheme()
+  const { formatHHmm } = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const { width: windowWidth } = useBreakpoint()
   const wrapChips = breakpointFor(usePaneWidth() ?? windowWidth) !== 'compact'
@@ -276,7 +278,7 @@ export default function NotificationPreferencesScreen() {
                       prefs.task_digest_time === time && { backgroundColor: accent },
                     ]}
                     onPress={() => updatePref('task_digest_time', time)}
-                    accessibilityLabel={`Digest at ${time}`}
+                    accessibilityLabel={`Digest at ${formatHHmm(time)}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: prefs.task_digest_time === time }}
                   >
@@ -286,7 +288,7 @@ export default function NotificationPreferencesScreen() {
                         prefs.task_digest_time === time && [styles.chipTextActive, { color: colors.textOnAccent }],
                       ]}
                     >
-                      {time}
+                      {formatHHmm(time)}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -329,7 +331,7 @@ export default function NotificationPreferencesScreen() {
                             prefs.quiet_hours_start === time && { backgroundColor: accent },
                           ]}
                           onPress={() => updatePref('quiet_hours_start', time)}
-                          accessibilityLabel={`Quiet hours start at ${time}`}
+                          accessibilityLabel={`Quiet hours start at ${formatHHmm(time)}`}
                           accessibilityRole="button"
                         >
                           <Text
@@ -338,7 +340,7 @@ export default function NotificationPreferencesScreen() {
                               prefs.quiet_hours_start === time && [styles.chipTextActive, { color: colors.textOnAccent }],
                             ]}
                           >
-                            {time}
+                            {formatHHmm(time)}
                           </Text>
                         </TouchableOpacity>
                       )
@@ -360,7 +362,7 @@ export default function NotificationPreferencesScreen() {
                             prefs.quiet_hours_end === time && { backgroundColor: accent },
                           ]}
                           onPress={() => updatePref('quiet_hours_end', time)}
-                          accessibilityLabel={`Quiet hours end at ${time}`}
+                          accessibilityLabel={`Quiet hours end at ${formatHHmm(time)}`}
                           accessibilityRole="button"
                         >
                           <Text
@@ -369,7 +371,7 @@ export default function NotificationPreferencesScreen() {
                               prefs.quiet_hours_end === time && [styles.chipTextActive, { color: colors.textOnAccent }],
                             ]}
                           >
-                            {time}
+                            {formatHHmm(time)}
                           </Text>
                         </TouchableOpacity>
                       )

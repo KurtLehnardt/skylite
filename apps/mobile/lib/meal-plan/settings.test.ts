@@ -12,7 +12,6 @@ import {
   MealPlanSettingsError,
   applyMealPlanPatch,
   effectiveStaples,
-  formatMealTime,
   resolveMealPlanSettings,
   saveMealPlanSettings,
   toStoredPatch,
@@ -306,15 +305,5 @@ describe('staples and the pantry', () => {
 
   it('ignores blanks', () => {
     expect(effectiveStaples(['', '  '], ['pepper'])).toEqual(['pepper'])
-  })
-})
-
-describe('formatMealTime', () => {
-  it('formats like the event form', () => {
-    expect(formatMealTime('00:05')).toBe('12:05 AM')
-    expect(formatMealTime('08:00')).toBe('8:00 AM')
-    expect(formatMealTime('12:00')).toBe('12:00 PM')
-    expect(formatMealTime('18:30')).toBe('6:30 PM')
-    expect(formatMealTime('bad')).toBe('bad')
   })
 })

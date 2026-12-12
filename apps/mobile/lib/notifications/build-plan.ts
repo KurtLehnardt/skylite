@@ -6,6 +6,7 @@
  * this.
  */
 import type { EventRecord, HouseholdRecord, NotificationPrefsRecord, TaskCompletionRecord, TaskRecord } from '../db/rows'
+import type { TimeFormatPreference } from '../dates'
 import { expandEventRows } from '../recurrence'
 import { householdDayWindow } from '../taskDay'
 import { toWallClock } from '../wallclock'
@@ -35,6 +36,8 @@ export interface BuildPlanInput {
   prefs: NotificationPrefsRecord
   household: Pick<HouseholdRecord, 'timezone' | 'sleep_start' | 'sleep_end'>
   now: Date
+  /** How times in the text are written (the household's choice). */
+  timeFormat?: TimeFormatPreference
 }
 
 export function buildNotificationPlan(input: BuildPlanInput): PlannedNotification[] {
@@ -58,6 +61,7 @@ export function buildNotificationPlan(input: BuildPlanInput): PlannedNotificatio
     now,
     tz,
     household,
+    timeFormat: input.timeFormat,
   })
 }
 

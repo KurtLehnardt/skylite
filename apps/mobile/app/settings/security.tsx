@@ -4,6 +4,7 @@ import {
 } from 'react-native'
 import { ScreenContainer } from '../../components/layout/ScreenContainer'
 import { useAppTheme, MIN_TAP_TARGET } from '../../theme'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { type DeviceAuthFailure } from '../../lib/auth/biometric'
 import { useHousehold } from '../../contexts/HouseholdContext'
 import { canManagePin } from '../../lib/pin-guard'
@@ -36,6 +37,7 @@ function describeDeviceAuth(reason: DeviceAuthFailure): Notice {
 /** Set, change or remove the on-device Security PIN. */
 export default function SecuritySettingsScreen() {
   const { accent, colors } = useAppTheme()
+  const { formatDateTime } = useTimeFormat()
   // An admin area (issue #96): with a PIN set, entering asks for it unless the
   // unlock window is open. A forgotten PIN is reset from that prompt.
   const { allowed: gateOpen } = useAdminGate('Security PIN settings')
@@ -202,7 +204,7 @@ export default function SecuritySettingsScreen() {
 
         {lastResetAt != null ? (
           <Text style={[styles.body, { color: colors.textPrimary }]} accessibilityRole="text">
-            PIN last reset on {new Date(lastResetAt).toLocaleString()}
+            PIN last reset on {formatDateTime(new Date(lastResetAt))}
           </Text>
         ) : null}
 

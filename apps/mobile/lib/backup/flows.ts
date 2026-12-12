@@ -18,6 +18,8 @@
  */
 import type { MemberRecord } from '../db/rows'
 import type { Driver } from '../db/driver'
+import { formatDateTime } from '../dates'
+import { loadTimeFormat } from '../time-format-store'
 import {
   BackupError,
   MAX_BACKUP_CHARS,
@@ -149,9 +151,9 @@ export function describeCounts(counts: BackupCounts): string {
   return COUNT_LABELS.map(([key, label]) => `${counts[key] ?? 0} ${label}`).join('\n')
 }
 
-function formatExportedAt(iso: string): string {
-  const d = new Date(iso)
-  return iso && !Number.isNaN(d.getTime()) ? d.toLocaleString() : 'an unknown date'
+async function formatExportedAt(d: Driver, iso: string): Promise<string> {
+  const when = new Date(iso)
+  return iso && !Number.isNaN(when.getTime()) ? formatDateTime(when, await loadTimeFormat(d)) : 'an unknown date'
 }
 
 async function adminOk(deps: GateDeps & FlowUi, gate: Gate): Promise<boolean> {
@@ -299,7 +301,7 @@ async function restoreUnlocked(deps: RestoreDeps, gate: Gate): Promise<ImportRes
 
     const ok = await deps.confirm(
       'Replace all data on this iPad?',
-      `This backup from ${formatExportedAt(checked.backup.exportedAt)} contains:\n\n${describeCounts(checked.counts)}\n\n` +
+      `This backup from ${await formatExportedAt(d, checked.backup.exportedAt)} contains:\n\n${describeCounts(checked.counts)}\n\n` +
         'Everything currently on this iPad will be replaced. The Security PIN is not part of a backup and will ' +
         `need to be set again.\n\n${RESTORE_PHOTOS_NOTE}`,
       'Replace'
@@ -338,7 +340,7 @@ async function restoreArchive(
 
   const ok = await deps.confirm(
     'Replace all data on this iPad?',
-    `This backup from ${formatExportedAt(checked.backup.exportedAt)} contains:\n\n${describeCounts(checked.counts)}\n\n` +
+    `This backup from ${await formatExportedAt(d, checked.backup.exportedAt)} contains:\n\n${describeCounts(checked.counts)}\n\n` +
       `${restoreArchiveNote(scan)}\n\n` +
       'Everything currently on this iPad will be replaced. The Security PIN is not part of a backup and will ' +
       `need to be set again.\n\n${RESTORE_PHOTOS_NOTE}`,

@@ -56,7 +56,7 @@ describe('formatTime', () => {
     expect(formatTime(at(0, 5), 'auto', { locale: 'de-DE' })).toBe('0:05')
   })
   it('auto uses one plain space before AM/PM whatever the engine emits', () => {
-    expect(formatTime(at(15, 30), 'auto', { locale: 'en-US' })).not.toMatch(/[  ]/)
+    expect(formatTime(at(15, 30), 'auto', { locale: 'en-US' })).not.toMatch(new RegExp('[\\u00a0\\u202f]'))
   })
   it('an explicit setting ignores the locale', () => {
     expect(formatTime(at(15, 30), '12h', { locale: 'de-DE' })).toBe('3:30 PM')

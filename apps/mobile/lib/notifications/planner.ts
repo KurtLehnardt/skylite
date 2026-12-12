@@ -26,6 +26,7 @@
  *   - All wall-clock handling goes through lib/wallclock with the explicit
  *     household timezone, so DST days come out right.
  */
+import { DEFAULT_TIME_FORMAT, formatHHmm, type TimeFormatPreference } from '../dates'
 import { parseWallClock, toWallClock } from '../wallclock'
 
 /** iOS caps pending local notifications at 64; stay below it. */
@@ -109,6 +110,8 @@ export interface PlanInput {
   household?: PlannerHousehold | null
   limit?: number
   windowDays?: number
+  /** How times in the notification text are written. Defaults to 12-hour. */
+  timeFormat?: TimeFormatPreference
 }
 
 /** Prefs a fresh install behaves with (mirrors the notification_prefs defaults). */
@@ -195,15 +198,9 @@ function formatLead(minutes: number): string {
   return `Starts in ${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-function formatClock(wall: string): string {
-  const h = Number(wall.slice(11, 13))
-  const mi = wall.slice(14, 16)
-  const suffix = h >= 12 ? 'PM' : 'AM'
-  return `${h % 12 === 0 ? 12 : h % 12}:${mi} ${suffix}`
-}
-
-function eventBody(ev: PlannerEvent, lead: number): string {
-  const when = ev.all_day ? 'All day today' : `${formatLead(lead)} (${formatClock(ev.start_time)})`
+function eventBody(ev: PlannerEvent, lead: number, timeFormat: TimeFormatPreference): string {
+  // start_time is a household wall-clock string ('YYYY-MM-DDTHH:mm:ss'); its time part is already local to the household.
+  const when = ev.all_day ? 'All day today' : `${formatLead(lead)} (${formatHHmm(ev.start_time.slice(11, 16), timeFormat)})`
   return ev.location ? `${when} - ${ev.location}` : when
 }
 
@@ -287,7 +284,7 @@ export function planNotifications(input: PlanInput): PlannedNotification[] {
           id,
           fireAt: pushed,
           title: ev.title,
-          body: eventBody(ev, lead),
+          body: eventBody(ev, lead, input.timeFormat ?? DEFAULT_TIME_FORMAT),
           data: { kind: 'event', eventId: ev.id, url: `/event/${ev.id}` },
         })
       } catch {

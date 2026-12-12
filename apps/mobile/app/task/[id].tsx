@@ -21,6 +21,7 @@ import { MarkDoneForSheet, type MarkDoneForTask } from '../../components/tasks/M
 import { canMarkDoneForAnyone, markDoneRoute, markDoneTargets } from '../../lib/mark-done-for'
 import { TaskForm } from '../../components/tasks/TaskForm'
 import { ScreenContainer } from '../../components/layout/ScreenContainer'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { useAppTheme, readableOnLoose, type Palette } from '../../theme'
 import { assignedIds, assigneesLabel, membersFor } from '../../lib/member-assign'
 import { assignedToHint, completionState, sharedProgressLabel } from '../../lib/tasks-segment'
@@ -29,18 +30,17 @@ import { completedByLabel, historyMemberHeading } from '../../lib/completion-act
 const MAX_STAR_ICONS = 5
 const HISTORY_LIMIT = 20
 
-function formatCompletedAt(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return 'Unknown date'
-  return `${d.toLocaleDateString()} at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-}
-
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const queryClient = useQueryClient()
   const { household, members, currentMember, timezone: householdTimezone } = useHousehold()
   const { accent, colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
+  const formatCompletedAt = (iso: string): string => {
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? 'Unknown date' : timeFmt.formatDateTime(d)
+  }
   const styles = useMemo(() => makeStyles(colors), [colors])
   const completeTask = useCompleteTask()
   const deleteTask = useDeleteTask()

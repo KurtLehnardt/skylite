@@ -18,10 +18,10 @@ import { Ionicons } from '@expo/vector-icons'
 import { useQuery } from '@tanstack/react-query'
 import { getRepos } from '../../lib/db/client'
 import { useAppTheme, readableOnLoose, MIN_TAP_TARGET, type Palette } from '../../theme'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { pickerInitialIds, toggleMemberId } from '../../lib/member-assign'
 import { ScreenContainer } from '../layout/ScreenContainer'
 import {
-  generate5MinIntervals,
   addMinutesToTime,
   formatDateForInput,
   formatTimeForInput,
@@ -94,13 +94,6 @@ function formatDisplayDate(date: Date): string {
   return `${days[date.getDay()]}, ${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
 }
 
-function formatDisplayTime(time: string): string {
-  const [h, m] = time.split(':').map(Number)
-  const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-  const ampm = h < 12 ? 'AM' : 'PM'
-  return `${hour12}:${m.toString().padStart(2, '0')} ${ampm}`
-}
-
 export default function EventForm({
   initialValues,
   members,
@@ -110,6 +103,7 @@ export default function EventForm({
   onCancel,
 }: EventFormProps) {
   const { accent, colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const isEditing = !!initialValues?.id
 
@@ -185,7 +179,8 @@ export default function EventForm({
     setShowReminderPicker(picker === 'reminder' ? !currentValue : false)
   }, [])
 
-  const timeIntervals = useMemo(() => generate5MinIntervals(), [])
+  const { timeOptions } = timeFmt
+  const timeIntervals = useMemo(() => timeOptions(), [timeOptions])
 
   // Auto-bump end date on midnight crossing
   const handleDurationSelect = useCallback(
@@ -431,11 +426,11 @@ export default function EventForm({
             <TouchableOpacity
               style={styles.pickerButton}
               onPress={() => togglePicker('startTime', showStartTimePicker)}
-              accessibilityLabel={`Start time: ${formatDisplayTime(startTime)}`}
+              accessibilityLabel={`Start time: ${timeFmt.formatHHmm(startTime)}`}
               accessibilityRole="button"
               accessibilityState={{ expanded: showStartTimePicker }}
             >
-              <Text style={styles.pickerButtonText}>{formatDisplayTime(startTime)}</Text>
+              <Text style={styles.pickerButtonText}>{timeFmt.formatHHmm(startTime)}</Text>
             </TouchableOpacity>
             {showStartTimePicker && (
               <ScrollView style={styles.timePickerScroll} nestedScrollEnabled>
@@ -496,11 +491,11 @@ export default function EventForm({
             <TouchableOpacity
               style={styles.pickerButton}
               onPress={() => togglePicker('endTime', showEndTimePicker)}
-              accessibilityLabel={`End time: ${formatDisplayTime(endTime)}`}
+              accessibilityLabel={`End time: ${timeFmt.formatHHmm(endTime)}`}
               accessibilityRole="button"
               accessibilityState={{ expanded: showEndTimePicker }}
             >
-              <Text style={styles.pickerButtonText}>{formatDisplayTime(endTime)}</Text>
+              <Text style={styles.pickerButtonText}>{timeFmt.formatHHmm(endTime)}</Text>
             </TouchableOpacity>
             {showEndTimePicker && (
               <ScrollView style={styles.timePickerScroll} nestedScrollEnabled>

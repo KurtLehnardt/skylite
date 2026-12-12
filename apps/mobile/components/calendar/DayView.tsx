@@ -11,6 +11,7 @@ import { useAppTheme, readableOnLoose, withAlpha, type Palette } from '../../the
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useLayoutWidth } from '../../hooks/useLayoutWidth'
 import { calendarFontSize, dayColumnWidth } from '../../lib/calendar-layout'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { usePeriodSwipe } from '../../hooks/usePeriodSwipe'
 import { PERIOD_ACTIONS } from '../../lib/calendar-swipe'
 
@@ -59,24 +60,6 @@ function isSameDay(a: Date, b: Date): boolean {
 
 function getEventColor(event: CalendarEvent, fallback: string): string {
   return event.color_override || event.members?.color || fallback
-}
-
-function formatHour(hour: number): string {
-  if (hour === 0) return '12 AM'
-  if (hour === 12) return '12 PM'
-  return hour < 12 ? `${hour} AM` : `${hour - 12} PM`
-}
-
-function formatTimeRange(start: Date, end: Date | null): string {
-  const fmt = (d: Date) => {
-    const h = d.getHours()
-    const m = d.getMinutes()
-    const ampm = h < 12 ? 'AM' : 'PM'
-    const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-    return `${hour12}:${m.toString().padStart(2, '0')} ${ampm}`
-  }
-  if (!end) return fmt(start)
-  return `${fmt(start)} - ${fmt(end)}`
 }
 
 function formatDayHeader(date: Date): string {
@@ -138,6 +121,7 @@ export default function DayView({
   const [containerWidth, onContainerLayout] = useLayoutWidth()
   const { breakpoint: bp } = useBreakpoint()
   const { accent, colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const eventAreaWidth = useMemo(
     () => dayColumnWidth(containerWidth, TIME_GUTTER_WIDTH + 16, 1),
@@ -315,11 +299,11 @@ export default function DayView({
               key={hour}
               style={[styles.hourRow, { top: hour * HOUR_HEIGHT }]}
               onPress={() => onCreateAtTime(selectedDate, hour, 0)}
-              accessibilityLabel={`Create event at ${formatHour(hour)}`}
+              accessibilityLabel={`Create event at ${timeFmt.formatHour(hour)}`}
               accessibilityRole="button"
             >
               <View style={styles.timeGutter}>
-                <Text style={styles.hourLabel}>{formatHour(hour)}</Text>
+                <Text style={styles.hourLabel}>{timeFmt.formatHour(hour)}</Text>
               </View>
               <View style={styles.hourLine} />
             </TouchableOpacity>
@@ -357,7 +341,7 @@ export default function DayView({
                   continuesAfter && styles.continuesAfter,
                 ]}
                 onPress={() => onSelectEvent(event)}
-                accessibilityLabel={`${event.title}, ${formatTimeRange(start, end)}${memberName ? `, ${memberName}` : ''}${continuation}`}
+                accessibilityLabel={`${event.title}, ${timeFmt.formatTimeRange(start, end)}${memberName ? `, ${memberName}` : ''}${continuation}`}
                 accessibilityRole="button"
               >
                 <Text style={[styles.eventTitle, { color: onBlock }]} numberOfLines={1}>
@@ -365,7 +349,7 @@ export default function DayView({
                 </Text>
                 {height > 36 && (
                   <Text style={[styles.eventTime, { color: withAlpha(onBlock, 0.85) }]} numberOfLines={1}>
-                    {formatTimeRange(start, end)}
+                    {timeFmt.formatTimeRange(start, end)}
                   </Text>
                 )}
                 {height > 52 && event.members?.name && (

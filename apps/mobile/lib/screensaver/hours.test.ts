@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { refreshDeviceTimeZone } from '../wallclock'
-import { hourInWindow, hourInZone, hourLabel, isWithinAllowedHours } from './hours'
+import { hourInWindow, hourInZone, isWithinAllowedHours } from './hours'
 
 // The device zone must not matter: pin it somewhere unrelated to the household zones below.
 const savedTz = process.env.TZ
@@ -106,13 +106,5 @@ describe('isWithinAllowedHours', () => {
   it('crossing a DST change: 21:00 is 21:00 in both seasons', () => {
     expect(isWithinAllowedHours(night, at('2026-07-01T03:00:00Z'), DEN)).toBe(true) // 21:00 MDT
     expect(isWithinAllowedHours(night, at('2026-07-01T02:59:00Z'), DEN)).toBe(false) // 20:59 MDT
-  })
-})
-
-describe('hourLabel', () => {
-  it('pads to HH:00', () => {
-    expect(hourLabel(0)).toBe('00:00')
-    expect(hourLabel(9)).toBe('09:00')
-    expect(hourLabel(21)).toBe('21:00')
   })
 })

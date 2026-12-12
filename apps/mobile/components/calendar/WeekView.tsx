@@ -11,6 +11,7 @@ import { useAppTheme, readableOnLoose, withAlpha, type Palette } from '../../the
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useLayoutWidth } from '../../hooks/useLayoutWidth'
 import { calendarFontSize, dayColumnWidth } from '../../lib/calendar-layout'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { usePeriodSwipe } from '../../hooks/usePeriodSwipe'
 import { PERIOD_ACTIONS } from '../../lib/calendar-swipe'
 
@@ -85,24 +86,6 @@ function formatWeekRange(days: Date[]): string {
   return `${short(first)} - ${short(last)}, ${last.getFullYear()}`
 }
 
-function formatHour(hour: number): string {
-  if (hour === 0) return '12 AM'
-  if (hour === 12) return '12 PM'
-  return hour < 12 ? `${hour} AM` : `${hour - 12} PM`
-}
-
-function formatTimeRange(start: Date, end: Date | null): string {
-  const fmt = (d: Date) => {
-    const h = d.getHours()
-    const m = d.getMinutes()
-    const ampm = h < 12 ? 'AM' : 'PM'
-    const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-    return `${hour12}:${m.toString().padStart(2, '0')} ${ampm}`
-  }
-  if (!end) return fmt(start)
-  return `${fmt(start)} to ${fmt(end)}`
-}
-
 /** Resolve an event's end. Falls back to +1h, and never lets end precede start. */
 function resolveEnd(event: CalendarEvent, start: Date): Date {
   const end = event.end_time ? new Date(event.end_time) : new Date(start.getTime() + 3600000)
@@ -157,6 +140,7 @@ export default function WeekView({
   const [containerWidth, onContainerLayout] = useLayoutWidth()
   const { breakpoint: bp } = useBreakpoint()
   const { accent, colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const dayColWidth = useMemo(
     () => dayColumnWidth(containerWidth, TIME_GUTTER_WIDTH),
@@ -391,7 +375,7 @@ export default function WeekView({
           {Array.from({ length: 24 }, (_, hour) => (
             <View key={hour} style={[styles.hourRow, { top: hour * HOUR_HEIGHT }]}>
               <View style={styles.timeGutter}>
-                <Text style={[styles.hourLabel, { fontSize: labelFont }]}>{formatHour(hour)}</Text>
+                <Text style={[styles.hourLabel, { fontSize: labelFont }]}>{timeFmt.formatHour(hour)}</Text>
               </View>
               <View style={styles.hourLine} />
             </View>
@@ -406,7 +390,7 @@ export default function WeekView({
                     key={hour}
                     style={[styles.hourSlot, { top: hour * HOUR_HEIGHT }]}
                     onPress={() => handleTimeSlotPress(dayIndex, hour)}
-                    accessibilityLabel={`Create event on ${formatShortDay(weekDays[dayIndex])} at ${formatHour(hour)}`}
+                    accessibilityLabel={`Create event on ${formatShortDay(weekDays[dayIndex])} at ${timeFmt.formatHour(hour)}`}
                     accessibilityRole="button"
                   />
                 ))}
@@ -450,7 +434,7 @@ export default function WeekView({
                     continuesAfter && styles.continuesAfter,
                   ]}
                   onPress={() => onSelectEvent(event)}
-                  accessibilityLabel={`${event.title}, ${formatTimeRange(start, end)}${memberName ? `, ${memberName}` : ''}${continuation}`}
+                  accessibilityLabel={`${event.title}, ${timeFmt.formatTimeRange(start, end, { separator: ' to ' })}${memberName ? `, ${memberName}` : ''}${continuation}`}
                   accessibilityRole="button"
                 >
                   <Text style={[styles.eventBlockTitle, { color: onEvent }]} numberOfLines={1}>
@@ -464,7 +448,7 @@ export default function WeekView({
                       ]}
                       numberOfLines={1}
                     >
-                      {formatTimeRange(start, end)}
+                      {timeFmt.formatTimeRange(start, end, { separator: ' to ' })}
                     </Text>
                   )}
                 </TouchableOpacity>

@@ -20,6 +20,7 @@ import { useUpdateEvent, useDeleteEvent } from '../../hooks/mutations/useEventMu
 import EventForm from '../../components/events/EventForm'
 import { ScreenContainer } from '../../components/layout/ScreenContainer'
 import { assignedIds, assigneesLabel, membersFor } from '../../lib/member-assign'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 import { useAppTheme, readableOnLoose, type Palette } from '../../theme'
 
 function formatDate(iso: string): string {
@@ -30,21 +31,6 @@ function formatDate(iso: string): string {
     'July', 'August', 'September', 'October', 'November', 'December',
   ]
   return `${days[d.getDay()]}, ${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`
-}
-
-function formatTime(iso: string): string {
-  const d = new Date(iso)
-  const h = d.getHours()
-  const m = d.getMinutes()
-  const ampm = h < 12 ? 'AM' : 'PM'
-  const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
-  return `${hour12}:${m.toString().padStart(2, '0')} ${ampm}`
-}
-
-function formatTimeRange(start: string, end?: string | null, allDay?: boolean | null): string {
-  if (allDay) return 'All Day'
-  if (!end) return formatTime(start)
-  return `${formatTime(start)} - ${formatTime(end)}`
 }
 
 function describeRecurrence(rule: string): string {
@@ -60,6 +46,7 @@ export default function EventDetailScreen() {
   const router = useRouter()
   const { members } = useHousehold()
   const { colors } = useAppTheme()
+  const timeFmt = useTimeFormat()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const queryClient = useQueryClient()
   const updateEvent = useUpdateEvent()
@@ -199,7 +186,9 @@ export default function EventDetailScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Time</Text>
           <Text style={styles.sectionValue}>
-            {formatTimeRange(event.start_time, event.end_time, event.all_day)}
+            {event.all_day
+              ? 'All Day'
+              : timeFmt.formatTimeRange(new Date(event.start_time), event.end_time ? new Date(event.end_time) : null)}
           </Text>
         </View>
 

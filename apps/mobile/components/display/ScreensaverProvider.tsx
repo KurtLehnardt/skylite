@@ -8,6 +8,7 @@ import { overlayWiring } from '../../lib/screensaver/overlay'
 import { isModalRoute, presentation } from '../../lib/screensaver/presented'
 import { deviceTimeZone } from '../../lib/wallclock'
 import { Screensaver } from './Screensaver'
+import { useTimeFormat } from '../../hooks/useTimeFormat'
 
 interface ScreensaverControls {
   /** Show the overlay now, even when the screensaver is off (the settings Preview). */
@@ -36,6 +37,7 @@ export function useScreensaver(): ScreensaverControls {
 export function ScreensaverProvider({ children }: { children: ReactNode }) {
   const { household } = useHousehold()
   const { settings } = useScreensaverSettings()
+  const { preference: timeFormat } = useTimeFormat()
   const tz = household?.timezone ?? deviceTimeZone()
   const idle = useIdle(settings, tz)
   const controls = useMemo(() => ({ preview: idle.preview }), [idle.preview])
@@ -62,7 +64,7 @@ export function ScreensaverProvider({ children }: { children: ReactNode }) {
     <ScreensaverContext.Provider value={controls}>
       <View style={styles.root} {...touchCapture(idle.onTouch)}>
         {children}
-        <Screensaver visible={wiring.mounted} tz={tz} settings={settings} onDismiss={idle.dismiss} onDismissed={presentation.overlayDismissed} />
+        <Screensaver visible={wiring.mounted} tz={tz} timeFormat={timeFormat} settings={settings} onDismiss={idle.dismiss} onDismissed={presentation.overlayDismissed} />
       </View>
     </ScreensaverContext.Provider>
   )
