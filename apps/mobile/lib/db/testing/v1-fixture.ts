@@ -1,7 +1,7 @@
 /**
- * The shipped schemas (v1, v2, v3, v4, v5) exactly as they reached devices, for
- * upgrade tests that must not depend on the current code's earlier steps,
- * plus the v6 golden schema.
+ * The shipped schemas (v1, v2, v3, v4, v5, v6) exactly as they reached
+ * devices, for upgrade tests that must not depend on the current code's
+ * earlier steps, plus the v7 golden schema.
  *
  * vN-schema.json is sqlite_master of a fresh database built by the migrations
  * up to vN at the commit named in its `source` (rows in rowid order, each with
@@ -9,8 +9,9 @@
  * are the golden references the golden tests compare against; v3 has shipped and
  * is frozen the same way, and so is v4 (multi-member events and tasks).
  * v5-schema.json pins the v5 schema (photo albums and media), now frozen too.
- * v6-schema.json pins the v6 schema (recipes.source_url); once v6 ships it is
- * frozen as well.
+ * v6-schema.json pins the v6 schema (recipes.source_url), now frozen too.
+ * v7-schema.json pins the v7 schema (task_completions.completed_by); once v7
+ * ships it is frozen as well.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -41,8 +42,10 @@ export const V3_SCHEMA: SchemaFixture = loadFixture('./v3-schema.json')
 export const V4_SCHEMA: SchemaFixture = loadFixture('./v4-schema.json')
 /** The v5 schema (albums, media) as shipped (main at 9f485a4, before v6 existed). */
 export const V5_SCHEMA: SchemaFixture = loadFixture('./v5-schema.json')
-/** The v6 schema (recipes.source_url). */
+/** The v6 schema (recipes.source_url) as shipped (main at 6529ca4, before v7 existed). */
 export const V6_SCHEMA: SchemaFixture = loadFixture('./v6-schema.json')
+/** The v7 schema (task_completions.completed_by). */
+export const V7_SCHEMA: SchemaFixture = loadFixture('./v7-schema.json')
 
 export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -79,6 +82,11 @@ export async function buildShippedV4(d: Driver): Promise<void> {
 /** The same as buildShippedV1, for the shipped v5 schema (user_version 5). */
 export async function buildShippedV5(d: Driver): Promise<void> {
   await buildFromFixture(d, V5_SCHEMA)
+}
+
+/** The same as buildShippedV1, for the shipped v6 schema (user_version 6). */
+export async function buildShippedV6(d: Driver): Promise<void> {
+  await buildFromFixture(d, V6_SCHEMA)
 }
 
 async function buildFromFixture(d: Driver, fixture: SchemaFixture): Promise<void> {

@@ -68,6 +68,12 @@ export interface HouseholdSnapshot {
   onboardingComplete: boolean
   /** A profile has been chosen on this device before (kv current_member_id is set). */
   memberChosen: boolean
+  /**
+   * currentMember is the stored profile itself (kv current_member_id names an
+   * active member), not the first-member fallback. Only then is it recorded
+   * as who did something (task_completions.completed_by, schema v7).
+   */
+  currentMemberStored: boolean
 }
 
 /** Read-only: never writes, so refetching on a bus event cannot loop. */
@@ -78,7 +84,7 @@ export async function loadHouseholdSnapshot(repos: Repos, d: Driver): Promise<Ho
   ])
   const onboardingComplete = onboardingFlag === '1'
   if (!household) {
-    return { household: null, members: [], currentMember: null, onboardingComplete, memberChosen: false }
+    return { household: null, members: [], currentMember: null, onboardingComplete, memberChosen: false, currentMemberStored: false }
   }
   const [members, storedId] = await Promise.all([repos.members.list(household.id), readCurrentMemberId(d)])
   return {
@@ -87,6 +93,7 @@ export async function loadHouseholdSnapshot(repos: Repos, d: Driver): Promise<Ho
     currentMember: resolveCurrentMember(members, storedId),
     onboardingComplete,
     memberChosen: storedId != null,
+    currentMemberStored: storedId != null && members.some((m) => m.id === storedId),
   }
 }
 

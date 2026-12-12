@@ -20,7 +20,7 @@ const COLUMNS = 'id, household_id, assigned_member_id, title, description, categ
 /** Columns create() and update() may write (id and created_at are handled apart). */
 const WRITABLE = ['household_id', 'assigned_member_id', 'title', 'description', 'category', 'recurrence', 'star_value'] as const
 
-const COMPLETION_COLUMNS = ['id', 'task_id', 'member_id', 'completed_at', 'stars_earned', 'created_at', 'updated_at'] as const
+const COMPLETION_COLUMNS = ['id', 'task_id', 'member_id', 'completed_at', 'stars_earned', 'created_at', 'updated_at', 'completed_by'] as const
 
 /** The task's members as JSON (assignedMembersSql); the alias must be `t`. */
 const ASSIGNED = `${assignedMembersSql(A, 't')} AS assigned`
@@ -188,13 +188,18 @@ export function createTasksRepo(d: Driver): TasksRepo {
             stars_earned: row.c_stars_earned!,
             created_at: row.c_created_at!,
             updated_at: row.c_updated_at!,
+            completed_by: row.c_completed_by,
           })
         }
       }
       return out
     },
 
-    complete: (async (taskId: string, memberId: string, opts?: { completedAt?: string; onceSinceIso?: string }) => {
+    complete: (async (
+      taskId: string,
+      memberId: string,
+      opts?: { completedAt?: string; onceSinceIso?: string; completedBy?: string | null }
+    ) => {
       const row = await d.tx((t) => insertCompletion(t, taskId, memberId, opts))
       if (row) emit('task_completions')
       return row

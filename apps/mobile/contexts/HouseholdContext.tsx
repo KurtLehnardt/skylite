@@ -39,6 +39,12 @@ interface HouseholdContextType {
    */
   memberChosen: boolean
   /**
+   * currentMember is the stored profile (kv current_member_id), not the
+   * first-member fallback. Record currentMember as an actor (completed_by)
+   * only when this is true.
+   */
+  currentMemberStored: boolean
+  /**
    * The household's IANA timezone; every wall-clock string is in it. Pass it
    * explicitly to lib/wallclock helpers. The device zone before onboarding.
    */
@@ -80,6 +86,7 @@ const HouseholdContext = createContext<HouseholdContextType>({
   timezone: deviceTimeZone(),
   onboardingComplete: false,
   memberChosen: false,
+  currentMemberStored: false,
   loading: true,
   isLoading: true,
   error: null,
@@ -106,6 +113,7 @@ export function HouseholdProvider({ children, canSwitchMember }: HouseholdProvid
   const [currentMember, setCurrentMemberState] = useState<Member | null>(null)
   const [onboardingComplete, setOnboardingComplete] = useState(false)
   const [memberChosen, setMemberChosen] = useState(false)
+  const [currentMemberStored, setCurrentMemberStored] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
 
@@ -129,6 +137,7 @@ export function HouseholdProvider({ children, canSwitchMember }: HouseholdProvid
       setCurrentMemberState((prev) => (sameVersion(prev, snapshot.currentMember) ? prev : snapshot.currentMember))
       setOnboardingComplete(snapshot.onboardingComplete)
       setMemberChosen(snapshot.memberChosen)
+      setCurrentMemberStored(snapshot.currentMemberStored)
       failing.current = false
       setError(null)
     } catch (err) {
@@ -191,6 +200,8 @@ export function HouseholdProvider({ children, canSwitchMember }: HouseholdProvid
         requestId.current++
         latest.current = { ...latest.current, currentMember: member }
         setCurrentMemberState(member)
+        // persist() stored it (or it was stored already): no longer a fallback.
+        setCurrentMemberStored(true)
       },
       onError: (err, memberId) => logError('household', err, { memberId }),
     })
@@ -204,6 +215,7 @@ export function HouseholdProvider({ children, canSwitchMember }: HouseholdProvid
       timezone: household?.timezone ?? deviceTimeZone(),
       onboardingComplete,
       memberChosen,
+      currentMemberStored,
       loading,
       isLoading: loading,
       error,
@@ -212,7 +224,7 @@ export function HouseholdProvider({ children, canSwitchMember }: HouseholdProvid
       retry,
       setCurrentMember,
     }),
-    [household, members, currentMember, onboardingComplete, memberChosen, loading, error, refresh, retry, setCurrentMember]
+    [household, members, currentMember, onboardingComplete, memberChosen, currentMemberStored, loading, error, refresh, retry, setCurrentMember]
   )
 
   return <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>

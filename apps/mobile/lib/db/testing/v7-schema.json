@@ -1,0 +1,839 @@
+{
+  "source": "apps/mobile/lib/db/migrations.ts MIGRATIONS v1..v7 on branch feat/completion-completed-by (issue #219, schema v7 task_completions.completed_by)",
+  "userVersion": 7,
+  "objects": [
+    {
+      "type": "table",
+      "name": "kv",
+      "tbl_name": "kv",
+      "sql": "CREATE TABLE kv (\n  key TEXT PRIMARY KEY,\n  value TEXT\n)",
+      "sha256": "592055efe638be95c8389b4b9773e84c8b64e9c39e5565c98f81deb5aaeabcdc"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_kv_1",
+      "tbl_name": "kv",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "table",
+      "name": "change_log",
+      "tbl_name": "change_log",
+      "sql": "CREATE TABLE change_log (\n  seq INTEGER PRIMARY KEY AUTOINCREMENT,\n  table_name TEXT NOT NULL,\n  row_id TEXT NOT NULL,\n  op TEXT NOT NULL CHECK (op IN ('I', 'U', 'D')),\n  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "66ee23636411b6056eb1417963f07ff739abbf324740cd6096d1f30a21e3d522"
+    },
+    {
+      "type": "table",
+      "name": "sqlite_sequence",
+      "tbl_name": "sqlite_sequence",
+      "sql": "CREATE TABLE sqlite_sequence(name,seq)",
+      "sha256": "4cb1eaf14467f226196148cb5688569660cb290d414bae4c1c450b149b62befd"
+    },
+    {
+      "type": "table",
+      "name": "households",
+      "tbl_name": "households",
+      "sql": "CREATE TABLE households (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  -- IANA zone the events' wall-clock times are in; see the header comment.\n  timezone TEXT NOT NULL DEFAULT 'UTC',\n  sleep_start TEXT,\n  sleep_end TEXT,\n  settings TEXT NOT NULL DEFAULT '{}' CHECK (CASE WHEN json_valid(settings) THEN json_type(settings) = 'object' ELSE 0 END),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  singleton INTEGER NOT NULL DEFAULT 1 UNIQUE CHECK (singleton = 1)\n)",
+      "sha256": "08625872596efdd9effa08cd7105329988cecec1b18a87924049d86c36581891"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_households_1",
+      "tbl_name": "households",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_households_2",
+      "tbl_name": "households",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "table",
+      "name": "members",
+      "tbl_name": "members",
+      "sql": "CREATE TABLE members (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  name TEXT NOT NULL,\n  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member', 'child')),\n  color TEXT NOT NULL,\n  avatar_url TEXT,\n  sort_order INTEGER NOT NULL DEFAULT 0,\n  deleted_at TEXT,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "561254056445ebb2ce7d850ce9599f215dfe6fde6fb406c62bab78fc4209a9a7"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_members_1",
+      "tbl_name": "members",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "members_household",
+      "tbl_name": "members",
+      "sql": "CREATE INDEX members_household ON members (household_id, sort_order)",
+      "sha256": "3c299743f11ecb09ac93c501051e6d82702dacf854460b042a210ec262e81d27"
+    },
+    {
+      "type": "table",
+      "name": "events",
+      "tbl_name": "events",
+      "sql": "CREATE TABLE events (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  member_id TEXT REFERENCES members(id) ON DELETE SET NULL,\n  title TEXT NOT NULL,\n  description TEXT,\n  start_time TEXT NOT NULL CHECK (start_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'),\n  end_time TEXT CHECK (end_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'),\n  all_day INTEGER NOT NULL DEFAULT 0 CHECK (all_day IN (0, 1)),\n  location TEXT,\n  color_override TEXT,\n  reminder_minutes INTEGER,\n  recurrence_rule TEXT,\n  recurrence_parent_id TEXT REFERENCES events(id) ON DELETE CASCADE,\n  exdates TEXT NOT NULL DEFAULT '[]' CHECK (CASE WHEN json_valid(exdates) THEN json_type(exdates) = 'array' ELSE 0 END),\n  original_start TEXT CHECK (original_start GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n, meal_id TEXT REFERENCES meals(id) ON DELETE CASCADE\n  CONSTRAINT events_meal_single CHECK (meal_id IS NULL OR (recurrence_rule IS NULL AND recurrence_parent_id IS NULL)))",
+      "sha256": "e98c5872b21b7dd7612238a070ee70c3ac928e791aa5f5eb5b0c14c3c33bd398"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_events_1",
+      "tbl_name": "events",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "events_household_start",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_household_start ON events (household_id, start_time)",
+      "sha256": "4a1a30685b1fd90ee209e6b65c26a5fd398f9ed5c0c70878d9c821ad2d80010d"
+    },
+    {
+      "type": "index",
+      "name": "events_recurring",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_recurring ON events (household_id) WHERE recurrence_rule IS NOT NULL",
+      "sha256": "3e167639a3d486aa1aae21a68b45729b388d4029a72545d1fdd6eef94e1fde62"
+    },
+    {
+      "type": "index",
+      "name": "events_parent",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_parent ON events (recurrence_parent_id) WHERE recurrence_parent_id IS NOT NULL",
+      "sha256": "baa08bbd44226a0868d406c3acf1647af1bed1a5667918f83d46d96fe771a5eb"
+    },
+    {
+      "type": "index",
+      "name": "events_member",
+      "tbl_name": "events",
+      "sql": "CREATE INDEX events_member ON events (member_id) WHERE member_id IS NOT NULL",
+      "sha256": "19c4fcdcc26a3c4bd7cbf0415f5aff2588fac35c8b5dc898871d5c7d7646da86"
+    },
+    {
+      "type": "table",
+      "name": "tasks",
+      "tbl_name": "tasks",
+      "sql": "CREATE TABLE tasks (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  assigned_member_id TEXT REFERENCES members(id) ON DELETE SET NULL,\n  title TEXT NOT NULL,\n  description TEXT,\n  category TEXT,\n  recurrence TEXT,\n  star_value INTEGER NOT NULL DEFAULT 1 CHECK (star_value BETWEEN 0 AND 100),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "a51e1243c09826db08a4ea94675073a69f2dcb8029850e481a9bc980b11e2146"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_tasks_1",
+      "tbl_name": "tasks",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "tasks_household",
+      "tbl_name": "tasks",
+      "sql": "CREATE INDEX tasks_household ON tasks (household_id, created_at)",
+      "sha256": "9cc9695fc46390a18ff54f3e49aac88ef98f3b5c65a6e18b2dad186372a476e9"
+    },
+    {
+      "type": "index",
+      "name": "tasks_assignee",
+      "tbl_name": "tasks",
+      "sql": "CREATE INDEX tasks_assignee ON tasks (assigned_member_id) WHERE assigned_member_id IS NOT NULL",
+      "sha256": "f707bf163abb80a5258a801845f46ff92267e05bcde85cfb55ccaadd94f05908"
+    },
+    {
+      "type": "table",
+      "name": "task_completions",
+      "tbl_name": "task_completions",
+      "sql": "CREATE TABLE task_completions (\n  id TEXT PRIMARY KEY,\n  -- SET NULL, not CASCADE: deleting a task must not take away stars already\n  -- earned (redemptions paid for with them survive, so the balance would go\n  -- negative). stars_earned is the star_value snapshot taken at completion\n  -- time; balances read it, never tasks.star_value.\n  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,\n  member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,\n  completed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  stars_earned INTEGER NOT NULL DEFAULT 0 CHECK (stars_earned >= 0),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n, completed_by TEXT REFERENCES members(id) ON DELETE SET NULL)",
+      "sha256": "c83cd9b59b64cadf7773f606ad20a9c88bb399b50e25704c0427d0492d724783"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_task_completions_1",
+      "tbl_name": "task_completions",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "task_completions_task",
+      "tbl_name": "task_completions",
+      "sql": "CREATE INDEX task_completions_task ON task_completions (task_id, completed_at)",
+      "sha256": "92922334953880f2afd6c1b055b43bc3bc22eaf9a34ee2f8a7ca765b775c1b1a"
+    },
+    {
+      "type": "index",
+      "name": "task_completions_member",
+      "tbl_name": "task_completions",
+      "sql": "CREATE INDEX task_completions_member ON task_completions (member_id, completed_at)",
+      "sha256": "9c39db183cdd881bbedf1437606008d5d9206d74629c07dce3e8290f8397edeb"
+    },
+    {
+      "type": "table",
+      "name": "lists",
+      "tbl_name": "lists",
+      "sql": "CREATE TABLE lists (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  name TEXT NOT NULL,\n  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),\n  sort_order INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n, list_type TEXT NOT NULL DEFAULT 'shopping'\n  CONSTRAINT lists_list_type CHECK (list_type IN ('shopping', 'todo', 'other')))",
+      "sha256": "78527ffd90bbddd1e30e12fc4aae60b2cbf019b32109265f74624c9f900b689e"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_lists_1",
+      "tbl_name": "lists",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "lists_household",
+      "tbl_name": "lists",
+      "sql": "CREATE INDEX lists_household ON lists (household_id, sort_order)",
+      "sha256": "2f326787ab8a16550b0eb8ba8c7feaa60ab3061b9a6356c70b1d988aa3876d8d"
+    },
+    {
+      "type": "table",
+      "name": "list_items",
+      "tbl_name": "list_items",
+      "sql": "CREATE TABLE list_items (\n  id TEXT PRIMARY KEY,\n  list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,\n  text TEXT NOT NULL,\n  checked INTEGER NOT NULL DEFAULT 0 CHECK (checked IN (0, 1)),\n  sort_order INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "aa326f1f64dff1745bba15ac7f618ffcd7bb3ac83e985725b59d77f5e1a415fd"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_list_items_1",
+      "tbl_name": "list_items",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "list_items_list",
+      "tbl_name": "list_items",
+      "sql": "CREATE INDEX list_items_list ON list_items (list_id, sort_order)",
+      "sha256": "c9202fcd925fc94e4f76f4ebd0bbfb536e6ca26db0f7110badf7cd799d863495"
+    },
+    {
+      "type": "table",
+      "name": "recipes",
+      "tbl_name": "recipes",
+      "sql": "CREATE TABLE recipes (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  title TEXT NOT NULL,\n  description TEXT,\n  ingredients TEXT NOT NULL DEFAULT '[]' CHECK (CASE WHEN json_valid(ingredients) THEN json_type(ingredients) = 'array' ELSE 0 END),\n  instructions TEXT NOT NULL DEFAULT '[]' CHECK (CASE WHEN json_valid(instructions) THEN json_type(instructions) = 'array' ELSE 0 END),\n  image_url TEXT,\n  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'ai_generated', 'imported')),\n  tags TEXT NOT NULL DEFAULT '[]' CHECK (CASE WHEN json_valid(tags) THEN json_type(tags) = 'array' ELSE 0 END),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n, source_url TEXT\n  CONSTRAINT recipes_source_url CHECK (source_url IS NULL OR (length(source_url) BETWEEN 1 AND 2048\n    AND (lower(substr(source_url, 1, 7)) = 'http://' OR lower(substr(source_url, 1, 8)) = 'https://'))))",
+      "sha256": "7969697cfc9178e1111ef964255c20e3798bb67df93322ea23d73bf857657790"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_recipes_1",
+      "tbl_name": "recipes",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "recipes_household",
+      "tbl_name": "recipes",
+      "sql": "CREATE INDEX recipes_household ON recipes (household_id, title)",
+      "sha256": "6b103903e48a222ea290eddc3c3c4aaa638fac72d81b3d61eec6a5dedbaa8d24"
+    },
+    {
+      "type": "table",
+      "name": "meals",
+      "tbl_name": "meals",
+      "sql": "CREATE TABLE meals (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),\n  meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner', 'snack')),\n  title TEXT NOT NULL,\n  recipe_id TEXT REFERENCES recipes(id) ON DELETE SET NULL,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  UNIQUE (household_id, date, meal_type)\n)",
+      "sha256": "1814105666a5a5e5eb968981d279ede6de98648f40402c8bc1c69707f39fbc3d"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_meals_1",
+      "tbl_name": "meals",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_meals_2",
+      "tbl_name": "meals",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "meals_recipe",
+      "tbl_name": "meals",
+      "sql": "CREATE INDEX meals_recipe ON meals (recipe_id) WHERE recipe_id IS NOT NULL",
+      "sha256": "6577e0a38a4a42be1bb93e5019bbf8d09be0aa67ee4ce496fcc95d75563b1e99"
+    },
+    {
+      "type": "table",
+      "name": "rewards",
+      "tbl_name": "rewards",
+      "sql": "CREATE TABLE rewards (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  title TEXT NOT NULL,\n  description TEXT,\n  star_cost INTEGER NOT NULL CHECK (star_cost > 0),\n  image_url TEXT,\n  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "09fca5c46d8cc16e45390a66ec2a62925fce5ec9d2940ad7282c9c7195085cd5"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_rewards_1",
+      "tbl_name": "rewards",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "rewards_household",
+      "tbl_name": "rewards",
+      "sql": "CREATE INDEX rewards_household ON rewards (household_id)",
+      "sha256": "5392597767ec87c570c2db1929a301494016d52356b2536f7ea196abea392d61"
+    },
+    {
+      "type": "table",
+      "name": "reward_redemptions",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE TABLE reward_redemptions (\n  id TEXT PRIMARY KEY,\n  -- SET NULL, not CASCADE: deleting a reward must not refund what was spent.\n  -- stars_spent is the cost snapshot taken at redemption time; balances read\n  -- it, never rewards.star_cost.\n  reward_id TEXT REFERENCES rewards(id) ON DELETE SET NULL,\n  member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,\n  stars_spent INTEGER NOT NULL CHECK (stars_spent >= 0),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),\n  approved_by TEXT REFERENCES members(id) ON DELETE SET NULL,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "611d175404b154026acc50610d177f3779e70d72d8723ae409ef44617f249191"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_reward_redemptions_1",
+      "tbl_name": "reward_redemptions",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "reward_redemptions_reward",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE INDEX reward_redemptions_reward ON reward_redemptions (reward_id) WHERE reward_id IS NOT NULL",
+      "sha256": "8a0759a7096ee51c836ca1937a218c73a010c156982294299ba8c4544618ac63"
+    },
+    {
+      "type": "index",
+      "name": "reward_redemptions_member",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE INDEX reward_redemptions_member ON reward_redemptions (member_id, status)",
+      "sha256": "af902fdaf69c33671ded2b05234c2384b87d6a31b2745a2472927ed75abecf29"
+    },
+    {
+      "type": "index",
+      "name": "reward_redemptions_approver",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE INDEX reward_redemptions_approver ON reward_redemptions (approved_by) WHERE approved_by IS NOT NULL",
+      "sha256": "02718d886d1f95f2a680e20ec0460d892a37044a232bac3b7b1325a81feca7ca"
+    },
+    {
+      "type": "table",
+      "name": "notification_prefs",
+      "tbl_name": "notification_prefs",
+      "sql": "CREATE TABLE notification_prefs (\n  id TEXT PRIMARY KEY DEFAULT 'device' CHECK (id = 'device'),\n  event_reminders INTEGER NOT NULL DEFAULT 1 CHECK (event_reminders IN (0, 1)),\n  event_reminder_minutes INTEGER NOT NULL DEFAULT 15 CHECK (event_reminder_minutes >= 0),\n  task_digest INTEGER NOT NULL DEFAULT 1 CHECK (task_digest IN (0, 1)),\n  task_digest_time TEXT NOT NULL DEFAULT '08:00',\n  quiet_hours_start TEXT,\n  quiet_hours_end TEXT,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "3c476b70d429cc0d0fc0dcdb3045e48ccaa8efca2c622506cea0efd6f634b275"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_notification_prefs_1",
+      "tbl_name": "notification_prefs",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "trigger",
+      "name": "households_au",
+      "tbl_name": "households",
+      "sql": "CREATE TRIGGER households_au AFTER UPDATE ON households FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"name\", OLD.\"timezone\", OLD.\"sleep_start\", OLD.\"sleep_end\", OLD.\"settings\", OLD.\"created_at\", OLD.\"updated_at\", OLD.\"singleton\") IS NOT (NEW.\"id\", NEW.\"name\", NEW.\"timezone\", NEW.\"sleep_start\", NEW.\"sleep_end\", NEW.\"settings\", NEW.\"created_at\", NEW.\"updated_at\", NEW.\"singleton\")\nBEGIN\n  UPDATE households SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('households', NEW.id, 'U');\nEND",
+      "sha256": "c5211864e21e7e9e81561d39a988457ca076fd1899bd115fe00fa437cd58e9ec"
+    },
+    {
+      "type": "trigger",
+      "name": "households_ai",
+      "tbl_name": "households",
+      "sql": "CREATE TRIGGER households_ai AFTER INSERT ON households FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('households', NEW.id, 'I');\nEND",
+      "sha256": "e96f9410a99f27bf3cb374e11f8c27d2847453887dde04d06304430571689194"
+    },
+    {
+      "type": "trigger",
+      "name": "households_ad",
+      "tbl_name": "households",
+      "sql": "CREATE TRIGGER households_ad AFTER DELETE ON households FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('households', OLD.id, 'D');\nEND",
+      "sha256": "0653cf2d507de01b01ad9ca77cca48dbcf90e0d37f7ad5bb32482cf022ab13be"
+    },
+    {
+      "type": "trigger",
+      "name": "members_au",
+      "tbl_name": "members",
+      "sql": "CREATE TRIGGER members_au AFTER UPDATE ON members FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"name\", OLD.\"role\", OLD.\"color\", OLD.\"avatar_url\", OLD.\"sort_order\", OLD.\"deleted_at\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"name\", NEW.\"role\", NEW.\"color\", NEW.\"avatar_url\", NEW.\"sort_order\", NEW.\"deleted_at\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE members SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('members', NEW.id, 'U');\nEND",
+      "sha256": "42e63cbaed2f14dcea9b6a0ed55c3ea8460780bb2fc6ff41979169210079de29"
+    },
+    {
+      "type": "trigger",
+      "name": "members_ai",
+      "tbl_name": "members",
+      "sql": "CREATE TRIGGER members_ai AFTER INSERT ON members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('members', NEW.id, 'I');\nEND",
+      "sha256": "215084b7fc3886dfc917336465c97640da1adeb3574a8d495e296e68bab10478"
+    },
+    {
+      "type": "trigger",
+      "name": "members_ad",
+      "tbl_name": "members",
+      "sql": "CREATE TRIGGER members_ad AFTER DELETE ON members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('members', OLD.id, 'D');\nEND",
+      "sha256": "860b3d2d54ca6ae2c73259452cdd969eae27c8718df705113232392545917296"
+    },
+    {
+      "type": "trigger",
+      "name": "tasks_au",
+      "tbl_name": "tasks",
+      "sql": "CREATE TRIGGER tasks_au AFTER UPDATE ON tasks FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"assigned_member_id\", OLD.\"title\", OLD.\"description\", OLD.\"category\", OLD.\"recurrence\", OLD.\"star_value\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"assigned_member_id\", NEW.\"title\", NEW.\"description\", NEW.\"category\", NEW.\"recurrence\", NEW.\"star_value\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE tasks SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('tasks', NEW.id, 'U');\nEND",
+      "sha256": "f9a31b2d7685a767dba23e726cf55e8d225fa1f43f979c000afe4dd8861ae4c8"
+    },
+    {
+      "type": "trigger",
+      "name": "tasks_ai",
+      "tbl_name": "tasks",
+      "sql": "CREATE TRIGGER tasks_ai AFTER INSERT ON tasks FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('tasks', NEW.id, 'I');\nEND",
+      "sha256": "781be3021b7ca359da398e0f4438d1f91cff7e64628bfa1994a556cea17d07f1"
+    },
+    {
+      "type": "trigger",
+      "name": "tasks_ad",
+      "tbl_name": "tasks",
+      "sql": "CREATE TRIGGER tasks_ad AFTER DELETE ON tasks FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('tasks', OLD.id, 'D');\nEND",
+      "sha256": "4a9ec3c8afd315dea8d32ad1f4d412460829f42c407c447a9f6657e3e9eb04f9"
+    },
+    {
+      "type": "trigger",
+      "name": "list_items_au",
+      "tbl_name": "list_items",
+      "sql": "CREATE TRIGGER list_items_au AFTER UPDATE ON list_items FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"list_id\", OLD.\"text\", OLD.\"checked\", OLD.\"sort_order\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"list_id\", NEW.\"text\", NEW.\"checked\", NEW.\"sort_order\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE list_items SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('list_items', NEW.id, 'U');\nEND",
+      "sha256": "295ee6f83be7aa9b9b557613b9a10ddf3d7cdb21def507611586fc85712e8971"
+    },
+    {
+      "type": "trigger",
+      "name": "list_items_ai",
+      "tbl_name": "list_items",
+      "sql": "CREATE TRIGGER list_items_ai AFTER INSERT ON list_items FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('list_items', NEW.id, 'I');\nEND",
+      "sha256": "be27b32cdfe870e1670838aa16dd5c1a9aa7ac9e58e64e7f5989bd015386a304"
+    },
+    {
+      "type": "trigger",
+      "name": "list_items_ad",
+      "tbl_name": "list_items",
+      "sql": "CREATE TRIGGER list_items_ad AFTER DELETE ON list_items FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('list_items', OLD.id, 'D');\nEND",
+      "sha256": "9d58561499f1ccc301abbcb065ea88049f64eab3ac7e65c32c8690b8d6a972c9"
+    },
+    {
+      "type": "trigger",
+      "name": "meals_au",
+      "tbl_name": "meals",
+      "sql": "CREATE TRIGGER meals_au AFTER UPDATE ON meals FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"date\", OLD.\"meal_type\", OLD.\"title\", OLD.\"recipe_id\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"date\", NEW.\"meal_type\", NEW.\"title\", NEW.\"recipe_id\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE meals SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('meals', NEW.id, 'U');\nEND",
+      "sha256": "97f739a33ecfb168968198715584c98e73f1c2e503743db5c8f860f7332f157a"
+    },
+    {
+      "type": "trigger",
+      "name": "meals_ai",
+      "tbl_name": "meals",
+      "sql": "CREATE TRIGGER meals_ai AFTER INSERT ON meals FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('meals', NEW.id, 'I');\nEND",
+      "sha256": "451dc89bdbd0ff9c0dc1944fbaa0d3dac70dfeb461b7b4ba1f675e06aa2f88f0"
+    },
+    {
+      "type": "trigger",
+      "name": "meals_ad",
+      "tbl_name": "meals",
+      "sql": "CREATE TRIGGER meals_ad AFTER DELETE ON meals FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('meals', OLD.id, 'D');\nEND",
+      "sha256": "551ced38254561ca7dfead40c68488462f39aa78e2851d696ef2956fb624bff2"
+    },
+    {
+      "type": "trigger",
+      "name": "rewards_au",
+      "tbl_name": "rewards",
+      "sql": "CREATE TRIGGER rewards_au AFTER UPDATE ON rewards FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"title\", OLD.\"description\", OLD.\"star_cost\", OLD.\"image_url\", OLD.\"is_active\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"title\", NEW.\"description\", NEW.\"star_cost\", NEW.\"image_url\", NEW.\"is_active\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE rewards SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('rewards', NEW.id, 'U');\nEND",
+      "sha256": "2bea0fab33f5d9a0bb41a0943d519e74d2b383ad8f9028a59f24b3516beb49da"
+    },
+    {
+      "type": "trigger",
+      "name": "rewards_ai",
+      "tbl_name": "rewards",
+      "sql": "CREATE TRIGGER rewards_ai AFTER INSERT ON rewards FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('rewards', NEW.id, 'I');\nEND",
+      "sha256": "2980c9ab4f2f2531c7dea4efe5ffad0f284a453b151aad4dbdb7215b753d45ce"
+    },
+    {
+      "type": "trigger",
+      "name": "rewards_ad",
+      "tbl_name": "rewards",
+      "sql": "CREATE TRIGGER rewards_ad AFTER DELETE ON rewards FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('rewards', OLD.id, 'D');\nEND",
+      "sha256": "0825d06dcbacf2abf4e491fa3a9bf43db76db066d53d15b46a0151cf1944c16f"
+    },
+    {
+      "type": "trigger",
+      "name": "reward_redemptions_au",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE TRIGGER reward_redemptions_au AFTER UPDATE ON reward_redemptions FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"reward_id\", OLD.\"member_id\", OLD.\"stars_spent\", OLD.\"status\", OLD.\"approved_by\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"reward_id\", NEW.\"member_id\", NEW.\"stars_spent\", NEW.\"status\", NEW.\"approved_by\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE reward_redemptions SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('reward_redemptions', NEW.id, 'U');\nEND",
+      "sha256": "9f305760cabe262acf920f66b8f17f70df9b1c9941f9042e4e952c9b59b2dedd"
+    },
+    {
+      "type": "trigger",
+      "name": "reward_redemptions_ai",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE TRIGGER reward_redemptions_ai AFTER INSERT ON reward_redemptions FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('reward_redemptions', NEW.id, 'I');\nEND",
+      "sha256": "e608a60e0924fd7e788b6ea467956d5c249089be4458cf279ca11bf957a8cc7d"
+    },
+    {
+      "type": "trigger",
+      "name": "reward_redemptions_ad",
+      "tbl_name": "reward_redemptions",
+      "sql": "CREATE TRIGGER reward_redemptions_ad AFTER DELETE ON reward_redemptions FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('reward_redemptions', OLD.id, 'D');\nEND",
+      "sha256": "5bb8d1366208280b47f3aa62f0d359d8832924ba65be9b98f2c3490f0636316a"
+    },
+    {
+      "type": "trigger",
+      "name": "notification_prefs_au",
+      "tbl_name": "notification_prefs",
+      "sql": "CREATE TRIGGER notification_prefs_au AFTER UPDATE ON notification_prefs FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"event_reminders\", OLD.\"event_reminder_minutes\", OLD.\"task_digest\", OLD.\"task_digest_time\", OLD.\"quiet_hours_start\", OLD.\"quiet_hours_end\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"event_reminders\", NEW.\"event_reminder_minutes\", NEW.\"task_digest\", NEW.\"task_digest_time\", NEW.\"quiet_hours_start\", NEW.\"quiet_hours_end\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE notification_prefs SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\nEND",
+      "sha256": "edcf5eeff054c6cb36344ef69eb0bf81edfad7a4ef86044220620c2935622d46"
+    },
+    {
+      "type": "table",
+      "name": "pantry_items",
+      "tbl_name": "pantry_items",
+      "sql": "CREATE TABLE pantry_items (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  name TEXT NOT NULL,\n  name_key TEXT NOT NULL,\n  quantity TEXT,\n  unit TEXT,\n  category TEXT,\n  expires_on TEXT CHECK (expires_on IS NULL OR expires_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),\n  is_staple INTEGER NOT NULL DEFAULT 0 CHECK (is_staple IN (0, 1)),\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  UNIQUE (household_id, name_key)\n)",
+      "sha256": "c391323c03ba00f273f3f32b8975cf2523743d8244d2537bca9f19fa876cee14"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_pantry_items_1",
+      "tbl_name": "pantry_items",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_pantry_items_2",
+      "tbl_name": "pantry_items",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "pantry_items_expiry",
+      "tbl_name": "pantry_items",
+      "sql": "CREATE INDEX pantry_items_expiry ON pantry_items (household_id, expires_on) WHERE expires_on IS NOT NULL",
+      "sha256": "7796d2c3c2cb608c0d61edc85aaef0046418e624e3cad10673ee75400a2a5c4e"
+    },
+    {
+      "type": "index",
+      "name": "events_meal",
+      "tbl_name": "events",
+      "sql": "CREATE UNIQUE INDEX events_meal ON events (meal_id) WHERE meal_id IS NOT NULL",
+      "sha256": "da5a92609b91d8b152a6e51dae378b4907026dc302fa4660523011ae8b40a255"
+    },
+    {
+      "type": "trigger",
+      "name": "pantry_items_au",
+      "tbl_name": "pantry_items",
+      "sql": "CREATE TRIGGER pantry_items_au AFTER UPDATE ON pantry_items FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"name\", OLD.\"name_key\", OLD.\"quantity\", OLD.\"unit\", OLD.\"category\", OLD.\"expires_on\", OLD.\"is_staple\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"name\", NEW.\"name_key\", NEW.\"quantity\", NEW.\"unit\", NEW.\"category\", NEW.\"expires_on\", NEW.\"is_staple\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE pantry_items SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('pantry_items', NEW.id, 'U');\nEND",
+      "sha256": "8c9e8d3f906804823dd34c5f9bdaca2472839545cfeb73994e60de9b34459abb"
+    },
+    {
+      "type": "trigger",
+      "name": "pantry_items_ai",
+      "tbl_name": "pantry_items",
+      "sql": "CREATE TRIGGER pantry_items_ai AFTER INSERT ON pantry_items FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('pantry_items', NEW.id, 'I');\nEND",
+      "sha256": "fbb56e8f859ac92b6a750370fb11f387642acc286fd8cee1d702ad14f2539231"
+    },
+    {
+      "type": "trigger",
+      "name": "pantry_items_ad",
+      "tbl_name": "pantry_items",
+      "sql": "CREATE TRIGGER pantry_items_ad AFTER DELETE ON pantry_items FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('pantry_items', OLD.id, 'D');\nEND",
+      "sha256": "d7c76759386703282e128b2ab6d5f660102fa4bba810825cbbe769615f6600fe"
+    },
+    {
+      "type": "trigger",
+      "name": "events_au",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER events_au AFTER UPDATE ON events FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"member_id\", OLD.\"title\", OLD.\"description\", OLD.\"start_time\", OLD.\"end_time\", OLD.\"all_day\", OLD.\"location\", OLD.\"color_override\", OLD.\"reminder_minutes\", OLD.\"recurrence_rule\", OLD.\"recurrence_parent_id\", OLD.\"exdates\", OLD.\"original_start\", OLD.\"created_at\", OLD.\"updated_at\", OLD.\"meal_id\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"member_id\", NEW.\"title\", NEW.\"description\", NEW.\"start_time\", NEW.\"end_time\", NEW.\"all_day\", NEW.\"location\", NEW.\"color_override\", NEW.\"reminder_minutes\", NEW.\"recurrence_rule\", NEW.\"recurrence_parent_id\", NEW.\"exdates\", NEW.\"original_start\", NEW.\"created_at\", NEW.\"updated_at\", NEW.\"meal_id\")\nBEGIN\n  UPDATE events SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('events', NEW.id, 'U');\nEND",
+      "sha256": "fe45715cd98567570f9bb42bb5294d961250bb467cc162e384b5c9ad5f0ffa61"
+    },
+    {
+      "type": "trigger",
+      "name": "events_ai",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER events_ai AFTER INSERT ON events FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('events', NEW.id, 'I');\nEND",
+      "sha256": "68e50f2a6d41dbd10675664b185842c28533f7c120cca8652524e9a8640903e3"
+    },
+    {
+      "type": "trigger",
+      "name": "events_ad",
+      "tbl_name": "events",
+      "sql": "CREATE TRIGGER events_ad AFTER DELETE ON events FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('events', OLD.id, 'D');\nEND",
+      "sha256": "d0d12d89dff00d06aea42822ccf1d92a587562bac1510b9701ed5270241276b0"
+    },
+    {
+      "type": "trigger",
+      "name": "lists_au",
+      "tbl_name": "lists",
+      "sql": "CREATE TRIGGER lists_au AFTER UPDATE ON lists FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"name\", OLD.\"is_default\", OLD.\"sort_order\", OLD.\"created_at\", OLD.\"updated_at\", OLD.\"list_type\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"name\", NEW.\"is_default\", NEW.\"sort_order\", NEW.\"created_at\", NEW.\"updated_at\", NEW.\"list_type\")\nBEGIN\n  UPDATE lists SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('lists', NEW.id, 'U');\nEND",
+      "sha256": "32edf3f8a1fbd4037763391b651d853e27d233f4886e72283d8cd6c4d3c9f65d"
+    },
+    {
+      "type": "trigger",
+      "name": "lists_ai",
+      "tbl_name": "lists",
+      "sql": "CREATE TRIGGER lists_ai AFTER INSERT ON lists FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('lists', NEW.id, 'I');\nEND",
+      "sha256": "bb06179b9c3ebc8de3a6642d90ef0e5c0c0a374604fbe214fb9f7f436b1b226d"
+    },
+    {
+      "type": "trigger",
+      "name": "lists_ad",
+      "tbl_name": "lists",
+      "sql": "CREATE TRIGGER lists_ad AFTER DELETE ON lists FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('lists', OLD.id, 'D');\nEND",
+      "sha256": "5f8b077cbf3df40332c840405c8896b10b7d2984ed4982d5a4df56841371f0b5"
+    },
+    {
+      "type": "table",
+      "name": "event_members",
+      "tbl_name": "event_members",
+      "sql": "CREATE TABLE event_members (\n  id TEXT PRIMARY KEY,\n  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,\n  member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  UNIQUE (event_id, member_id)\n)",
+      "sha256": "eed9a91dae0ec12a749e74c36d93bab63dd47c50163d25d938a0cba9ffe547e4"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_event_members_1",
+      "tbl_name": "event_members",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_event_members_2",
+      "tbl_name": "event_members",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "event_members_member",
+      "tbl_name": "event_members",
+      "sql": "CREATE INDEX event_members_member ON event_members (member_id)",
+      "sha256": "87cded77c4990a4353102f5a3374bb1e0804950364edbfe8ea2e700568c9b18b"
+    },
+    {
+      "type": "table",
+      "name": "task_members",
+      "tbl_name": "task_members",
+      "sql": "CREATE TABLE task_members (\n  id TEXT PRIMARY KEY,\n  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,\n  member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  UNIQUE (task_id, member_id)\n)",
+      "sha256": "6be63d6e8d602cd6f6e35130d237b75d0b918ec82ff09a24815b419c994e4ac4"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_task_members_1",
+      "tbl_name": "task_members",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_task_members_2",
+      "tbl_name": "task_members",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "task_members_member",
+      "tbl_name": "task_members",
+      "sql": "CREATE INDEX task_members_member ON task_members (member_id)",
+      "sha256": "6e95b35467f389ef8dfccbea3fbebf653444d132828a9d2468ec9340d863e0e5"
+    },
+    {
+      "type": "trigger",
+      "name": "event_members_au",
+      "tbl_name": "event_members",
+      "sql": "CREATE TRIGGER event_members_au AFTER UPDATE ON event_members FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"event_id\", OLD.\"member_id\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"event_id\", NEW.\"member_id\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE event_members SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('event_members', NEW.id, 'U');\nEND",
+      "sha256": "e0fe193ebbf343b90840a4d8dac795f28ce2eb04061920d9afa99a263fcf8c82"
+    },
+    {
+      "type": "trigger",
+      "name": "event_members_ai",
+      "tbl_name": "event_members",
+      "sql": "CREATE TRIGGER event_members_ai AFTER INSERT ON event_members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('event_members', NEW.id, 'I');\nEND",
+      "sha256": "91de3799e27dd28043f33d51110f0b4072d1f126ddb7f783c975180c657b1832"
+    },
+    {
+      "type": "trigger",
+      "name": "event_members_ad",
+      "tbl_name": "event_members",
+      "sql": "CREATE TRIGGER event_members_ad AFTER DELETE ON event_members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('event_members', OLD.id, 'D');\nEND",
+      "sha256": "68bbc242083c9735b7fc1a95a5af175a6a31009b6a1868ecfffa843e0f1cc517"
+    },
+    {
+      "type": "trigger",
+      "name": "task_members_au",
+      "tbl_name": "task_members",
+      "sql": "CREATE TRIGGER task_members_au AFTER UPDATE ON task_members FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"task_id\", OLD.\"member_id\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"task_id\", NEW.\"member_id\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE task_members SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_members', NEW.id, 'U');\nEND",
+      "sha256": "0092dba2da67a39579eeae47baaa66d7e2528b5b0780e2b27a89c867afbef4f1"
+    },
+    {
+      "type": "trigger",
+      "name": "task_members_ai",
+      "tbl_name": "task_members",
+      "sql": "CREATE TRIGGER task_members_ai AFTER INSERT ON task_members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_members', NEW.id, 'I');\nEND",
+      "sha256": "a544631a2855c7d3c07cb5defa79c82dcd05b53dcb6ce2231aa9148777d759ec"
+    },
+    {
+      "type": "trigger",
+      "name": "task_members_ad",
+      "tbl_name": "task_members",
+      "sql": "CREATE TRIGGER task_members_ad AFTER DELETE ON task_members FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_members', OLD.id, 'D');\nEND",
+      "sha256": "e87ec3164da318252e5cae4b4f3e1b75a4abac3e57cf019486613d2620e5b853"
+    },
+    {
+      "type": "table",
+      "name": "albums",
+      "tbl_name": "albums",
+      "sql": "CREATE TABLE albums (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  title TEXT NOT NULL,\n  is_screensaver INTEGER NOT NULL DEFAULT 0 CHECK (is_screensaver IN (0, 1)),\n  sort_order INTEGER NOT NULL DEFAULT 0,\n  cover_media_id TEXT REFERENCES media(id) ON DELETE SET NULL,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "a14af52f01597adde0c0254916c47bf202e822cfc9e847c589de46ee89fa29a8"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_albums_1",
+      "tbl_name": "albums",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "albums_household",
+      "tbl_name": "albums",
+      "sql": "CREATE INDEX albums_household ON albums (household_id, sort_order)",
+      "sha256": "867fdb4c78ffe374b262a503c2b4f41cb2b91dceec1b3661375364ac35d75161"
+    },
+    {
+      "type": "index",
+      "name": "albums_cover",
+      "tbl_name": "albums",
+      "sql": "CREATE INDEX albums_cover ON albums (cover_media_id) WHERE cover_media_id IS NOT NULL",
+      "sha256": "ae2f4e465b92762140cab47b77a258d0a4cce88466f68b36ab8e0322478241fb"
+    },
+    {
+      "type": "table",
+      "name": "media",
+      "tbl_name": "media",
+      "sql": "CREATE TABLE media (\n  id TEXT PRIMARY KEY,\n  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,\n  album_id TEXT REFERENCES albums(id) ON DELETE SET NULL,\n  type TEXT NOT NULL DEFAULT 'photo' CHECK (type IN ('photo', 'video')),\n  file_name TEXT NOT NULL\n    CHECK (length(file_name) BETWEEN 1 AND 121 AND file_name GLOB '[A-Za-z0-9]*'\n      AND file_name NOT GLOB '*[^A-Za-z0-9._-]*' AND instr(file_name, '..') = 0),\n  width INTEGER CHECK (width IS NULL OR width > 0),\n  height INTEGER CHECK (height IS NULL OR height > 0),\n  duration_seconds INTEGER CHECK (duration_seconds IS NULL OR (type = 'video' AND duration_seconds >= 0)),\n  taken_at TEXT CHECK (taken_at IS NULL OR taken_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'),\n  caption TEXT,\n  sort_order INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))\n)",
+      "sha256": "d88573fa357461e9a71b5ce9cb53fb4fe12bc2a2bc2e6f50c5072e51f55c0025"
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_media_1",
+      "tbl_name": "media",
+      "sql": null,
+      "sha256": null
+    },
+    {
+      "type": "index",
+      "name": "media_file_name",
+      "tbl_name": "media",
+      "sql": "CREATE UNIQUE INDEX media_file_name ON media (file_name COLLATE NOCASE)",
+      "sha256": "e239f57189effd9703714a7243c514dcb2498d895d0a86c7f4ef746b211b7c5c"
+    },
+    {
+      "type": "index",
+      "name": "media_household_taken",
+      "tbl_name": "media",
+      "sql": "CREATE INDEX media_household_taken ON media (household_id, taken_at)",
+      "sha256": "54f10ee45ebaba39497948c131559d9791ffefa822c4090a39fbac815527683a"
+    },
+    {
+      "type": "index",
+      "name": "media_album",
+      "tbl_name": "media",
+      "sql": "CREATE INDEX media_album ON media (album_id, sort_order) WHERE album_id IS NOT NULL",
+      "sha256": "86acf1bbdb4731e7d396c4be3a480d09bea50467a2a72d7c4ea4dfbb4902a13b"
+    },
+    {
+      "type": "trigger",
+      "name": "albums_au",
+      "tbl_name": "albums",
+      "sql": "CREATE TRIGGER albums_au AFTER UPDATE ON albums FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"title\", OLD.\"is_screensaver\", OLD.\"sort_order\", OLD.\"cover_media_id\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"title\", NEW.\"is_screensaver\", NEW.\"sort_order\", NEW.\"cover_media_id\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE albums SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('albums', NEW.id, 'U');\nEND",
+      "sha256": "308c0582bcfcf757e8d7487408c79bfea0df68c8d512e6b703f7730db47bcaa6"
+    },
+    {
+      "type": "trigger",
+      "name": "albums_ai",
+      "tbl_name": "albums",
+      "sql": "CREATE TRIGGER albums_ai AFTER INSERT ON albums FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('albums', NEW.id, 'I');\nEND",
+      "sha256": "2fd6505e177bfade380c59ad7d9bd8de28c57eba9221bf696e5e3bd73eef0c3f"
+    },
+    {
+      "type": "trigger",
+      "name": "albums_ad",
+      "tbl_name": "albums",
+      "sql": "CREATE TRIGGER albums_ad AFTER DELETE ON albums FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('albums', OLD.id, 'D');\nEND",
+      "sha256": "bd94f092d531f519636a19934c98cb023215b40ae50605b4430e9a3b3c2c5125"
+    },
+    {
+      "type": "trigger",
+      "name": "media_au",
+      "tbl_name": "media",
+      "sql": "CREATE TRIGGER media_au AFTER UPDATE ON media FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"album_id\", OLD.\"type\", OLD.\"file_name\", OLD.\"width\", OLD.\"height\", OLD.\"duration_seconds\", OLD.\"taken_at\", OLD.\"caption\", OLD.\"sort_order\", OLD.\"created_at\", OLD.\"updated_at\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"album_id\", NEW.\"type\", NEW.\"file_name\", NEW.\"width\", NEW.\"height\", NEW.\"duration_seconds\", NEW.\"taken_at\", NEW.\"caption\", NEW.\"sort_order\", NEW.\"created_at\", NEW.\"updated_at\")\nBEGIN\n  UPDATE media SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('media', NEW.id, 'U');\nEND",
+      "sha256": "e18cac05d86177e120997cb49d79e4c760a2584a34a661f819d65a010e034f8c"
+    },
+    {
+      "type": "trigger",
+      "name": "media_ai",
+      "tbl_name": "media",
+      "sql": "CREATE TRIGGER media_ai AFTER INSERT ON media FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('media', NEW.id, 'I');\nEND",
+      "sha256": "4d7d2dacda2cfd430fa493f92b594554241161674db6a7306cd585adf7b0c2e5"
+    },
+    {
+      "type": "trigger",
+      "name": "media_ad",
+      "tbl_name": "media",
+      "sql": "CREATE TRIGGER media_ad AFTER DELETE ON media FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('media', OLD.id, 'D');\nEND",
+      "sha256": "c265073a2736a05a17d10832105721b7e25fa9cb43e4a76105491a3dc1dcc237"
+    },
+    {
+      "type": "trigger",
+      "name": "recipes_au",
+      "tbl_name": "recipes",
+      "sql": "CREATE TRIGGER recipes_au AFTER UPDATE ON recipes FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"household_id\", OLD.\"title\", OLD.\"description\", OLD.\"ingredients\", OLD.\"instructions\", OLD.\"image_url\", OLD.\"source\", OLD.\"tags\", OLD.\"created_at\", OLD.\"updated_at\", OLD.\"source_url\") IS NOT (NEW.\"id\", NEW.\"household_id\", NEW.\"title\", NEW.\"description\", NEW.\"ingredients\", NEW.\"instructions\", NEW.\"image_url\", NEW.\"source\", NEW.\"tags\", NEW.\"created_at\", NEW.\"updated_at\", NEW.\"source_url\")\nBEGIN\n  UPDATE recipes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('recipes', NEW.id, 'U');\nEND",
+      "sha256": "5e116b41cc06a511ef2ab613ed1078efb4188a6ef95f8a869d5c5268d8f52e50"
+    },
+    {
+      "type": "trigger",
+      "name": "recipes_ai",
+      "tbl_name": "recipes",
+      "sql": "CREATE TRIGGER recipes_ai AFTER INSERT ON recipes FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('recipes', NEW.id, 'I');\nEND",
+      "sha256": "f1a557f15e0297c8f49244da9b337c7b52ebf1e4e61d3c8af7388faf802563e0"
+    },
+    {
+      "type": "trigger",
+      "name": "recipes_ad",
+      "tbl_name": "recipes",
+      "sql": "CREATE TRIGGER recipes_ad AFTER DELETE ON recipes FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('recipes', OLD.id, 'D');\nEND",
+      "sha256": "969c9b6562c6729191854e94ca1b4a057cc820c0001307c60d78258a0bcd61be"
+    },
+    {
+      "type": "index",
+      "name": "task_completions_completed_by",
+      "tbl_name": "task_completions",
+      "sql": "CREATE INDEX task_completions_completed_by ON task_completions (completed_by) WHERE completed_by IS NOT NULL",
+      "sha256": "8f8ece605d6303431f462b616a5633b7c639c485d7ce27b9ebf1d54cbe75b548"
+    },
+    {
+      "type": "trigger",
+      "name": "task_completions_au",
+      "tbl_name": "task_completions",
+      "sql": "CREATE TRIGGER task_completions_au AFTER UPDATE ON task_completions FOR EACH ROW\nWHEN (OLD.\"id\", OLD.\"task_id\", OLD.\"member_id\", OLD.\"completed_at\", OLD.\"stars_earned\", OLD.\"created_at\", OLD.\"updated_at\", OLD.\"completed_by\") IS NOT (NEW.\"id\", NEW.\"task_id\", NEW.\"member_id\", NEW.\"completed_at\", NEW.\"stars_earned\", NEW.\"created_at\", NEW.\"updated_at\", NEW.\"completed_by\")\nBEGIN\n  UPDATE task_completions SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')\n    WHERE id = NEW.id AND NEW.updated_at IS OLD.updated_at;\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_completions', NEW.id, 'U');\nEND",
+      "sha256": "56a3f9fb4dc84cfb32b635404e03d060a16c31a5d0f2da78fbf783e22b628252"
+    },
+    {
+      "type": "trigger",
+      "name": "task_completions_ai",
+      "tbl_name": "task_completions",
+      "sql": "CREATE TRIGGER task_completions_ai AFTER INSERT ON task_completions FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_completions', NEW.id, 'I');\nEND",
+      "sha256": "73cbfcfd0f868f141c953cb284c705548e390fa898843408d9e07ee986a51588"
+    },
+    {
+      "type": "trigger",
+      "name": "task_completions_ad",
+      "tbl_name": "task_completions",
+      "sql": "CREATE TRIGGER task_completions_ad AFTER DELETE ON task_completions FOR EACH ROW BEGIN\n  INSERT INTO change_log (table_name, row_id, op) VALUES ('task_completions', OLD.id, 'D');\nEND",
+      "sha256": "e4094eacb36cfc50075913d82ff52524810458d8d3aa6180709c8b3d90ba26f2"
+    }
+  ]
+}

@@ -7,7 +7,10 @@
  *     tables: { households: [...rows], members: [...], ..., kv: [...] } }
  *
  * Rows are the raw SQLite rows (booleans as 0/1, JSON columns as TEXT), so a
- * restore writes back exactly what was read.
+ * restore writes back exactly what was read. schemaVersion is the backup's
+ * format number: the schema version that wrote it (7 since
+ * task_completions.completed_by). An older backup is upgraded step by step
+ * (BACKUP_UPGRADES); a newer one is refused before anything is changed.
  *
  * What is NOT in a backup:
  *   - change_log: it is this device's pending-sync state, not user data.
@@ -192,6 +195,28 @@ export const BACKUP_UPGRADES: Readonly<Record<number, (tables: Record<string, un
   // frozen rule as the v6 migration, so a restored backup reads exactly like
   // an upgraded device. The description is kept as it is.
   6: (tables) => withSourceUrlBackfilled(tables),
+  // v7 added task_completions.completed_by (who marked the chore done). A
+  // v1-v6 backup has no such column, and who completed those chores was never
+  // recorded, so every completion restores with NULL: no guess, exactly what
+  // the v7 migration leaves on an upgraded device.
+  7: (tables) => withCompletedByNull(tables),
+}
+
+/**
+ * The v7 upgrade: every task_completions row that has no completed_by column
+ * yet gets it as NULL. Every row, not only some: validateBackup requires all
+ * rows of a table to carry the same columns (the v6 lesson), and a row that
+ * already has the column (a hand edit) is kept as it is. Rows are only read
+ * when they have the expected shape; anything else is left for validateBackup.
+ */
+function withCompletedByNull(tables: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(tables.task_completions)) return tables
+  return {
+    ...tables,
+    task_completions: tables.task_completions.map((row: unknown) =>
+      !isPlainObject(row) || has(row, 'completed_by') ? row : { ...row, completed_by: null }
+    ),
+  }
 }
 
 /**

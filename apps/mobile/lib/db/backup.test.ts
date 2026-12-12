@@ -4,7 +4,7 @@ import type { BackupFile } from './backup'
 import type { Driver } from './driver'
 import { MIGRATIONS, SCHEMA_VERSION, runMigrations } from './migrations'
 import { openNodeDriver } from './testing/node-driver'
-import { buildShippedV1, buildShippedV2, buildShippedV3, buildShippedV4, buildShippedV5 } from './testing/v1-fixture'
+import { buildShippedV1, buildShippedV2, buildShippedV3, buildShippedV4, buildShippedV5, buildShippedV6 } from './testing/v1-fixture'
 
 // The Keychain, as a Map. `stuck` keys survive deleteItemAsync without an
 // error, like expo-secure-store's iOS delete when SecItemDelete fails.
@@ -749,7 +749,7 @@ describe('schema v2 backups (pantry_items, events.meal_id)', () => {
       if (t === 'pantry_items' || isAfterV3(t)) continue
       const restored = await db.all<Record<string, unknown>>(`SELECT * FROM "${t}" ORDER BY rowid`)
       // v1 rows gain the later columns' defaults: an unlinked event (v2), a shopping list (v3),
-      // no recipe source link (v6).
+      // no recipe source link (v6), nobody recorded as marking a completion done (v7).
       const expected =
         t === 'events'
           ? rows[t].map((r) => ({ ...(r as object), meal_id: null }))
@@ -757,7 +757,9 @@ describe('schema v2 backups (pantry_items, events.meal_id)', () => {
             ? rows[t].map((r) => ({ ...(r as object), list_type: 'shopping' }))
             : t === 'recipes'
               ? rows[t].map((r) => ({ ...(r as object), source_url: null }))
-              : rows[t]
+              : t === 'task_completions'
+                ? rows[t].map((r) => ({ ...(r as object), completed_by: null }))
+                : rows[t]
       expect(restored, t).toEqual(expected)
     }
     expect(await db.all('PRAGMA foreign_key_check')).toEqual([])
@@ -1109,7 +1111,9 @@ describe('schema v3 backups (lists.list_type)', () => {
           ? rows[t].map((r) => ({ ...r, list_type: 'shopping' }))
           : t === 'recipes'
             ? rows[t].map((r) => ({ ...r, source_url: null })) // v6
-            : rows[t]
+            : t === 'task_completions'
+              ? rows[t].map((r) => ({ ...r, completed_by: null })) // v7
+              : rows[t]
       expect(restored, t).toEqual(expected)
     }
     expect(await db.all('PRAGMA foreign_key_check')).toEqual([])
@@ -1917,6 +1921,159 @@ describe('schema v6 backups (recipes.source_url)', () => {
     await seedLinks(db)
     const backup = await exportJson(db)
     // An app at v5 sees schemaVersion 6 > 5: simulate with a version above this app's.
+    const newer = { ...backup, schemaVersion: SCHEMA_VERSION + 1 }
+    const before = await snapshot(db)
+    const err = await importBackup(db, JSON.stringify(newer)).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(BackupError)
+    expect((err as Error).message).toContain(`data version ${SCHEMA_VERSION + 1}; this app supports up to ${SCHEMA_VERSION}`)
+    expect(await snapshot(db)).toEqual(before)
+  })
+})
+
+describe('schema v7 backups (task_completions.completed_by)', () => {
+  /** seedRich plus who marked each completion done: c1 by Mom (m1) for Bo, c2 by Bo himself, c3 by a removed member. */
+  async function seedActors(d: Driver, prefix = ''): Promise<void> {
+    const id = (s: string) => `${prefix}${s}`
+    await d.run(`UPDATE task_completions SET completed_by = ? WHERE id = ?`, [id('m1'), id('c1')])
+    await d.run(`UPDATE task_completions SET completed_by = ? WHERE id = ?`, [id('m2'), id('c2')])
+    await d.run(`INSERT INTO task_completions (id, task_id, member_id, stars_earned, completed_by) VALUES (?, ?, ?, 1, ?)`, [
+      id('c3'),
+      id('t2'),
+      id('m2'),
+      id('m3'), // soft-deleted in seedRich
+    ])
+  }
+
+  /** A backup written by a database at a shipped older schema, with completions. */
+  async function oldBackup(version: 1 | 2 | 3 | 4 | 5 | 6): Promise<Record<string, unknown>> {
+    const build = { 1: buildShippedV1, 2: buildShippedV2, 3: buildShippedV3, 4: buildShippedV4, 5: buildShippedV5, 6: buildShippedV6 }[version]
+    const old = openNodeDriver()
+    try {
+      await build(old)
+      await seedRich(old)
+      const tables: Record<string, unknown[]> = {}
+      for (const t of BACKUP_TABLES) {
+        if ((version < 5 && isV5Table(t)) || (version < 4 && isV4JoinTable(t)) || (version === 1 && t === 'pantry_items')) continue
+        tables[t] = await old.all(`SELECT * FROM "${t}" ORDER BY rowid`)
+      }
+      tables.kv = await old.all(`SELECT key, value FROM kv WHERE key = 'current_member_id'`)
+      for (const r of tables.task_completions as Record<string, unknown>[]) expect(r).not.toHaveProperty('completed_by')
+      return { format: BACKUP_FORMAT, schemaVersion: version, appVersion: '1.0.0', exportedAt: '2026-12-01T00:00:00.000Z', tables }
+    } finally {
+      old.close()
+    }
+  }
+
+  it('the backup format is 7: exports completed_by with every completion row', async () => {
+    await seedRich(db)
+    await seedActors(db)
+    const backup = await exportJson(db)
+    expect(SCHEMA_VERSION).toBe(7)
+    expect(backup.schemaVersion).toBe(7)
+    const byId = new Map(backup.tables.task_completions!.map((r) => [r.id, r.completed_by]))
+    expect(Object.fromEntries(byId)).toEqual({ c1: 'm1', c2: 'm2', c3: 'm3' })
+  })
+
+  it('round-trips completed_by exactly (a removed actor included), into a database with other data, and passes the pre-share check', async () => {
+    const { exportBackup, assertRestorable } = await import('./backup')
+    await seedRich(db)
+    await seedActors(db)
+    const before = await snapshot(db)
+    const exported = await exportBackup(db)
+    expect(exported).toMatchObject({ nulledReferences: 0, brokenReferences: [] })
+    const text = JSON.stringify(exported.backup)
+    await expect(assertRestorable(db, exported, text)).resolves.toBeUndefined()
+    const other = openNodeDriver()
+    try {
+      await runMigrations(other)
+      await seedRich(other, 'x-')
+      await seedActors(other, 'x-')
+      const { counts } = await importBackup(other, text)
+      expect(counts.task_completions).toBe(3)
+      expect(await snapshot(other)).toEqual(before)
+      expect(await other.all(`SELECT id, completed_by FROM task_completions ORDER BY id`)).toEqual([
+        { id: 'c1', completed_by: 'm1' },
+        { id: 'c2', completed_by: 'm2' },
+        { id: 'c3', completed_by: 'm3' },
+      ])
+      expect(await other.all('PRAGMA foreign_key_check')).toEqual([])
+    } finally {
+      other.close()
+    }
+  })
+
+  it('BACKUP_UPGRADES[7] gives every completion row the column as NULL, keeps rows that have it, and tolerates odd input', () => {
+    expect(typeof BACKUP_UPGRADES[7]).toBe('function')
+    expect(BACKUP_UPGRADES[7]({})).toEqual({})
+    const odd = { task_completions: 'junk' }
+    expect(BACKUP_UPGRADES[7](odd)).toEqual(odd)
+    // A mix (a hand-edited row already has the column): all rows end with one shape.
+    expect(
+      BACKUP_UPGRADES[7]({ task_completions: [{ id: 'a' }, { id: 'b', completed_by: 'm1' }, 'junk', null], members: [{ id: 'm1' }] })
+    ).toEqual({
+      task_completions: [{ id: 'a', completed_by: null }, { id: 'b', completed_by: 'm1' }, 'junk', null],
+      members: [{ id: 'm1' }],
+    })
+  })
+
+  it('a v6 backup with a mix of rows with and without completed_by still restores (column uniformity)', async () => {
+    const backup = await oldBackup(6)
+    const rows = (backup.tables as Record<string, Record<string, unknown>[]>).task_completions
+    rows[0] = { ...rows[0], completed_by: 'm1' }
+    await importBackup(db, JSON.stringify(backup))
+    expect(await db.all(`SELECT id, completed_by FROM task_completions ORDER BY id`)).toEqual([
+      { id: 'c1', completed_by: 'm1' },
+      { id: 'c2', completed_by: null },
+    ])
+  })
+
+  for (const version of [6, 5, 4, 3, 2, 1] as const) {
+    it(`restores a shipped v${version} backup with every completion kept and completed_by NULL`, async () => {
+      const backup = await oldBackup(version)
+      await seedRich(db, 'x-')
+      await seedActors(db, 'x-')
+      const { counts } = await importBackup(db, JSON.stringify(backup))
+      expect(counts.task_completions).toBe(2)
+      expect(await db.all(`SELECT id, member_id, stars_earned, completed_by FROM task_completions ORDER BY id`)).toEqual([
+        { id: 'c1', member_id: 'm2', stars_earned: 3, completed_by: null },
+        { id: 'c2', member_id: 'm2', stars_earned: 5, completed_by: null },
+      ])
+      expect(await db.all('PRAGMA foreign_key_check')).toEqual([])
+    })
+  }
+
+  it('clears a completed_by that names a missing member in the backup only (foreign keys once off), and it restores', async () => {
+    const { exportBackup, assertRestorable } = await import('./backup')
+    await seedRich(db)
+    await db.exec('PRAGMA foreign_keys = OFF')
+    await db.run(`UPDATE task_completions SET completed_by = 'gone-member' WHERE id = 'c1'`)
+    await db.exec('PRAGMA foreign_keys = ON')
+    const exported = await exportBackup(db)
+    expect(exported.nulledReferences).toBe(1)
+    expect(exported.backup.tables.task_completions!.find((r) => r.id === 'c1')!.completed_by).toBeNull()
+    const text = JSON.stringify(exported.backup)
+    await expect(assertRestorable(db, exported, text)).resolves.toBeUndefined()
+    expect(await db.get(`SELECT completed_by FROM task_completions WHERE id = 'c1'`)).toEqual({ completed_by: 'gone-member' })
+  })
+
+  it.each([
+    ['a member that is not in the backup', 'nobody', /broken reference/],
+    ['a number', 7, /task_completions\.completed_by must be text/],
+    ['a NUL character', 'm1\u0000', /task_completions\.completed_by contains a NUL character/],
+  ])('refuses a completion whose completed_by is %s and changes nothing', async (_label, value, message) => {
+    await seedRich(db)
+    await seedActors(db)
+    const backup = await exportJson(db)
+    ;(backup.tables.task_completions!.find((r) => r.id === 'c1') as Record<string, unknown>).completed_by = value
+    const before = await snapshot(db)
+    await expect(importBackup(db, JSON.stringify(backup))).rejects.toThrow(message)
+    expect(await snapshot(db)).toEqual(before)
+  })
+
+  it('a v7 backup fails cleanly on an older app (a newer data version) and changes nothing', async () => {
+    await seedRich(db)
+    await seedActors(db)
+    const backup = await exportJson(db)
     const newer = { ...backup, schemaVersion: SCHEMA_VERSION + 1 }
     const before = await snapshot(db)
     const err = await importBackup(db, JSON.stringify(newer)).catch((e: unknown) => e)

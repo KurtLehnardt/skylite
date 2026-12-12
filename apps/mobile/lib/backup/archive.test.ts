@@ -398,6 +398,78 @@ describe('old plain backups still restore with the archive reader in place', () 
   })
 })
 
+describe('who marked a chore done (schema v7) in backups with photos', () => {
+  async function seedCompletions(d: Db) {
+    await d.run(`INSERT INTO members (id, household_id, name, role, color) VALUES ('m2', 'h1', 'Bo', 'child', '#0f0')`)
+    await d.run(`INSERT INTO tasks (id, household_id, title) VALUES ('t1', 'h1', 'Dishes')`)
+    await d.run(
+      `INSERT INTO task_completions (id, task_id, member_id, stars_earned, completed_by) VALUES
+         ('c1', 't1', 'm2', 1, 'm1'), ('c2', 't1', 'm2', 1, 'm2'), ('c3', 't1', 'm2', 1, NULL)`
+    )
+  }
+
+  it('an archive round trip keeps completed_by on every completion', async () => {
+    await seed(src, { name: 'From backup', photos: ['a.jpg'] })
+    await seedCompletions(src)
+    srcIo.put(`${P.photos}/a.jpg`, bytesOf(10, 1))
+    const { shared } = await runBackup({ includePhotos: true })
+    await seed(dst, { name: 'Before' })
+    const { result } = await runRestore(shared!)
+    expect(result?.counts.task_completions).toBe(3)
+    expect(await dst.all('SELECT id, completed_by FROM task_completions ORDER BY id')).toEqual([
+      { id: 'c1', completed_by: 'm1' },
+      { id: 'c2', completed_by: 'm2' },
+      { id: 'c3', completed_by: null },
+    ])
+    expect(dstIo.bytes(`${P.photos}/a.jpg`)).toEqual(bytesOf(10, 1))
+  })
+
+  it('an archive holding a v6 backup restores its completions with completed_by NULL', async () => {
+    const v6 = {
+      format: 'openslate-backup',
+      schemaVersion: 6,
+      appVersion: '1.6.0',
+      exportedAt: '2026-12-10T00:00:00.000Z',
+      tables: {
+        households: [{ id: 'h9', name: 'Version six' }],
+        members: [{ id: 'm9', household_id: 'h9', name: 'Old', role: 'admin', color: '#f00' }],
+        tasks: [{ id: 't9', household_id: 'h9', title: 'Trash' }],
+        task_completions: [{ id: 'c9', task_id: 't9', member_id: 'm9', stars_earned: 1 }],
+        media: [{ id: 'p9', household_id: 'h9', type: 'photo', file_name: 'old.jpg' }],
+      },
+    }
+    const tar = tarOf([
+      [ARCHIVE_JSON_ENTRY, new TextEncoder().encode(JSON.stringify(v6))],
+      ['photos/old.jpg', bytesOf(20, 5)],
+    ])
+    await seed(dst, { name: 'Before' })
+    const { result } = await runRestore(tar)
+    expect(result).not.toBeNull()
+    expect(await householdName(dst)).toBe('Version six')
+    expect(await dst.all('SELECT id, completed_by FROM task_completions')).toEqual([{ id: 'c9', completed_by: null }])
+    expect(dstIo.bytes(`${P.photos}/old.jpg`)).toEqual(bytesOf(20, 5))
+  })
+
+  it('an archive from a newer app is refused before any file is staged, and nothing changes', async () => {
+    await seed(src, { name: 'From backup', photos: ['a.jpg'] })
+    await seedCompletions(src)
+    srcIo.put(`${P.photos}/a.jpg`, bytesOf(10, 1))
+    const backup = await exportJson(src)
+    const newer = { ...backup, schemaVersion: backup.schemaVersion + 1 }
+    const tar = tarOf([
+      [ARCHIVE_JSON_ENTRY, new TextEncoder().encode(JSON.stringify(newer))],
+      ['photos/a.jpg', bytesOf(10, 1)],
+    ])
+    await seed(dst, { name: 'Before' })
+    const before = dstIo.under('/docs')
+    const { result, ui: u } = await runRestore(tar)
+    expect(result).toBeNull()
+    expect(u.confirm).not.toHaveBeenCalled()
+    expect(u.log.at(-1)).toContain(`newer version of OpenSlate (data version ${backup.schemaVersion + 1}`)
+    await expectUnchanged(before)
+  })
+})
+
 describe('videos in a backup with photos (#179)', () => {
   const VIDEOS = ['clip.mov', 'Beach.MP4', 'kids.m4v']
 

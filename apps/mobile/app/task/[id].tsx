@@ -24,6 +24,7 @@ import { ScreenContainer } from '../../components/layout/ScreenContainer'
 import { useAppTheme, readableOnLoose, type Palette } from '../../theme'
 import { assignedIds, assigneesLabel, membersFor } from '../../lib/member-assign'
 import { assignedToHint, completionState, sharedProgressLabel } from '../../lib/tasks-segment'
+import { completedByLabel, historyMemberHeading } from '../../lib/completion-actor'
 
 const MAX_STAR_ICONS = 5
 const HISTORY_LIMIT = 20
@@ -38,7 +39,7 @@ export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { members, currentMember, timezone: householdTimezone } = useHousehold()
+  const { household, members, currentMember, timezone: householdTimezone } = useHousehold()
   const { accent, colors } = useAppTheme()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const completeTask = useCompleteTask()
@@ -63,6 +64,15 @@ export default function TaskDetailScreen() {
       return (await getRepos()).taskCompletions.listForTask(id, { limit: HISTORY_LIMIT })
     },
     enabled: !!id,
+  })
+
+  // Every member, removed ones included, for "Marked done by …" (schema v7):
+  // an actor who was removed since is named "a former member". Refreshed on
+  // members changes ('task-completions' in useLocalInvalidation).
+  const { data: historyMembers = members } = useQuery({
+    queryKey: ['task-completions', id, 'members', household?.id],
+    queryFn: async () => (household ? (await getRepos()).members.list(household.id, { includeDeleted: true }) : []),
+    enabled: !!household,
   })
 
   // Every member of the task (schema v4), primary first.
@@ -115,9 +125,11 @@ export default function TaskDetailScreen() {
   const canComplete = completion?.canComplete ?? true
   const blocked = completedToday || !canComplete
 
+  // The earner, looked up with removed members included: a removed one reads
+  // "A former member" (lib/completion-actor), like the actor line.
   const memberName = useCallback(
-    (memberId: string) => members.find((m) => m.id === memberId)?.name ?? 'Someone',
-    [members]
+    (memberId: string) => historyMemberHeading(memberId, historyMembers),
+    [historyMembers]
   )
 
   // The hook's mutation stays pending until the refetch lands; this ref closes
@@ -308,20 +320,24 @@ export default function TaskDetailScreen() {
             {completions.length === 0 ? (
               <Text style={styles.emptyHistory}>Not completed yet.</Text>
             ) : (
-              completions.map((completion) => (
-                <View key={completion.id} style={styles.historyRow}>
-                  <Ionicons name="checkmark-circle" size={16} color={colors.success} />
-                  <View style={styles.historyContent}>
-                    <Text style={styles.historyWho}>{memberName(completion.member_id)}</Text>
-                    <Text style={styles.historyWhen}>
-                      {formatCompletedAt(completion.completed_at)}
+              completions.map((completion) => {
+                const markedBy = completedByLabel(completion, historyMembers)
+                return (
+                  <View key={completion.id} style={styles.historyRow}>
+                    <Ionicons name="checkmark-circle" size={16} color={colors.success} />
+                    <View style={styles.historyContent}>
+                      <Text style={styles.historyWho}>{memberName(completion.member_id)}</Text>
+                      <Text style={styles.historyWhen}>
+                        {formatCompletedAt(completion.completed_at)}
+                      </Text>
+                      {markedBy ? <Text style={styles.historyWhen}>{markedBy}</Text> : null}
+                    </View>
+                    <Text style={[styles.historyStars, { color: colors.goldText }]}>
+                      +{completion.stars_earned}
                     </Text>
                   </View>
-                  <Text style={[styles.historyStars, { color: colors.goldText }]}>
-                    +{completion.stars_earned}
-                  </Text>
-                </View>
-              ))
+                )
+              })
             )}
           </View>
 

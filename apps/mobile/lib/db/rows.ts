@@ -72,11 +72,14 @@ export type TaskRecord = Tables<'tasks'>
 /**
  * task_id is null once the task has been deleted: the completion (and the
  * stars_earned it snapshotted) is kept so balances do not change.
+ * completed_by (v7): the member who marked it done (member_id earns the
+ * stars); null for completions recorded before v7, or with nobody picked.
  */
 export type TaskCompletionRecord = Omit<Tables<'task_completions'>, 'task_id'> & {
   task_id: string | null
   created_at: string
   updated_at: string
+  completed_by: string | null
 }
 /** list_type (v3): 'shopping' (the default, and every pre-v3 list), 'todo' or 'other'. */
 export type ListType = 'shopping' | 'todo' | 'other'
@@ -216,7 +219,7 @@ export const TABLES: Readonly<Record<LocalTable, TableSpec>> = {
     ],
   },
   task_completions: {
-    columns: ['id', 'task_id', 'member_id', 'completed_at', 'stars_earned', ...TS],
+    columns: ['id', 'task_id', 'member_id', 'completed_at', 'stars_earned', ...TS, 'completed_by'],
   },
   lists: {
     columns: ['id', 'household_id', 'name', 'is_default', 'sort_order', ...TS, 'list_type'],

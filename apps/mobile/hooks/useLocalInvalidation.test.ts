@@ -45,7 +45,7 @@ describe('planInvalidation (local table -> query keys)', () => {
   it('refreshes event views (joined member name/color) and balances when members change', () => {
     const plan = planInvalidation(['members'])
     expect(plan.household).toBe(true)
-    for (const key of ['events', 'event', 'star-balances']) expect(plan.keys).toContain(key)
+    for (const key of ['events', 'event', 'star-balances', 'task-completions']) expect(plan.keys).toContain(key)
   })
 
   it('flags HouseholdContext for households, which has no query keys', () => {

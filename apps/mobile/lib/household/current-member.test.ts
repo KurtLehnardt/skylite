@@ -49,6 +49,7 @@ describe('current member (issue #96: profiles never involve the PIN)', () => {
     expect(snap.members.map((m) => m.name)).toEqual(['Kid', 'Mum', 'Dad'])
     expect(snap.currentMember?.name).toBe('Kid')
     expect(snap.memberChosen).toBe(false)
+    expect(snap.currentMemberStored).toBe(false)
   })
 
   it('follows reorder: the first member is by sort_order, not creation', async () => {
@@ -63,6 +64,7 @@ describe('current member (issue #96: profiles never involve the PIN)', () => {
     const snap = await loadHouseholdSnapshot(repos, db)
     expect(snap.currentMember?.id).toBe(mum.id)
     expect(snap.memberChosen).toBe(true)
+    expect(snap.currentMemberStored).toBe(true)
     await kvSet(db, KV_KEYS.currentMemberId, kid.id)
     expect((await loadHouseholdSnapshot(repos, db)).currentMember?.id).toBe(kid.id)
   })
@@ -74,8 +76,11 @@ describe('current member (issue #96: profiles never involve the PIN)', () => {
     const snap = await loadHouseholdSnapshot(repos, db)
     expect(snap.currentMember?.id).toBe(kid.id)
     expect(snap.memberChosen).toBe(true)
+    // The fallback is not the stored profile: it is never recorded as an actor.
+    expect(snap.currentMemberStored).toBe(false)
     await kvSet(db, KV_KEYS.currentMemberId, 'no-such-member')
     expect((await loadHouseholdSnapshot(repos, db)).currentMember?.id).toBe(kid.id)
+    expect((await loadHouseholdSnapshot(repos, db)).currentMemberStored).toBe(false)
   })
 
   it('resolveCurrentMember: stored, else first, else null', () => {
@@ -100,6 +105,7 @@ describe('current member (issue #96: profiles never involve the PIN)', () => {
       currentMember: null,
       onboardingComplete: false,
       memberChosen: false,
+      currentMemberStored: false,
     })
   })
 

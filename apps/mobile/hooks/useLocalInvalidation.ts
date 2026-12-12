@@ -10,6 +10,8 @@ import { ALL_TABLES, subscribe, type BusListener } from '../lib/db/bus'
  *     task/reward screens show members, so a member change refreshes those
  *   - task_completions / tasks also refresh the task detail screen
  *     (['task', id], ['task-completions', id] in app/task/[id].tsx)
+ *   - members also refreshes 'task-completions': the task history names who
+ *     marked each completion done (schema v7), removed members included
  *   - tasks also refreshes 'task-completions' and 'rewards': deleting a task
  *     nulls its completions' task_id (ON DELETE SET NULL), and reward screens
  *     show balances and what tasks are worth
@@ -41,7 +43,7 @@ export const LOCAL_TABLE_QUERY_KEYS: Readonly<Record<string, readonly string[]>>
   recipes: ['recipes', 'recipe', 'meals'],
   rewards: ['rewards', 'reward-redemptions'],
   reward_redemptions: ['rewards', 'reward-redemptions', 'star-balances'],
-  members: ['events', 'event', 'tasks', 'task', 'star-balances', 'rewards', 'reward-redemptions'],
+  members: ['events', 'event', 'tasks', 'task', 'task-completions', 'star-balances', 'rewards', 'reward-redemptions'],
   notification_prefs: ['notification-prefs'],
   // kv also feeds HouseholdContext (HOUSEHOLD_CONTEXT_TABLES); this key is the screensaver settings (device-local).
   kv: ['screensaver-settings'],
