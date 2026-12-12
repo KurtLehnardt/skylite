@@ -127,6 +127,13 @@ export class AdminAccessDeniedError extends Error {
 export interface CompleteForDeps<C> {
   /** The device's current member, or null. */
   actorId: string | null | undefined
+  /**
+   * actorId is the profile stored on this device (HouseholdContext
+   * currentMemberStored), not the first-member fallback used when the stored
+   * profile did not resolve. Only a stored profile is recorded as
+   * completed_by; a fallback is not known to be the person at the iPad.
+   */
+  actorIsStored: boolean
   /** The household's active member ids. */
   activeMemberIds: readonly string[]
   /** Start of the household's current day (UTC ISO): one completion per member and day. */
@@ -150,7 +157,8 @@ export interface CompleteForDeps<C> {
 
 /**
  * Completes `task` for `targetId`, who earns the stars (the completion row's
- * member_id is the target, never the actor; completed_by is the actor).
+ * member_id is the target, never the actor; completed_by is the actor when
+ * it is the device's stored profile, otherwise NULL).
  * Backstops, in order:
  * 1. the target must be an active member (a removed member earns nothing);
  * 2. the target must be allowed to complete it: a member of a shared task
@@ -176,8 +184,11 @@ export async function completeTaskFor<C>(
   if (!self && !(await deps.requireAdmin(`Mark done for ${deps.targetName ?? 'a family member'}`))) {
     throw new AdminAccessDeniedError()
   }
-  // completed_by (schema v7) records the actor: the target themselves for a
-  // self-completion, the parent for "Mark done for…", NULL when nobody is
-  // picked on this device (only reachable with admin access).
-  return deps.complete(task.id, targetId, { onceSinceIso: deps.dayStartIso, completedBy: deps.actorId ?? null })
+  // completed_by (schema v7) records the actor, and only a real one: the
+  // stored profile of this device (the target themselves for a
+  // self-completion, the parent for "Mark done for…"). NULL when nobody is
+  // picked, or when the current member is only the first-member fallback
+  // because the stored profile did not resolve: never a guess.
+  const completedBy = deps.actorIsStored && deps.actorId ? deps.actorId : null
+  return deps.complete(task.id, targetId, { onceSinceIso: deps.dayStartIso, completedBy })
 }

@@ -124,8 +124,9 @@ describe('completeTaskFor', () => {
   })
   afterEach(() => db.close())
 
-  const deps = (actorId: string | null): CompleteForDeps<unknown> => ({
+  const deps = (actorId: string | null, actorIsStored = true): CompleteForDeps<unknown> => ({
     actorId,
+    actorIsStored,
     activeMemberIds: ['mom', 'ann', 'bo'],
     dayStartIso: householdDayWindow('Pacific/Auckland').startIso,
     requireAdmin,
@@ -257,6 +258,18 @@ describe('completeTaskFor', () => {
       const t = await mk()
       await completeTaskFor(t, 'bo', deps(null))
       expect(await stored(t.id)).toEqual([{ member_id: 'bo', completed_by: null }])
+    })
+
+    it('records nobody when the current member is only the first-member fallback (stored profile did not resolve)', async () => {
+      requireAdmin.mockResolvedValue(true)
+      const self = await mk({ assigned_member_id: 'mom', memberIds: ['mom'] })
+      const c = await completeTaskFor(self, 'mom', deps('mom', false))
+      expect(c).toMatchObject({ member_id: 'mom', completed_by: null })
+      expect(requireAdmin).not.toHaveBeenCalled() // access still follows the current member
+      const other = await mk()
+      await completeTaskFor(other, 'bo', deps('mom', false))
+      expect(await stored(other.id)).toEqual([{ member_id: 'bo', completed_by: null }])
+      expect(requireAdmin).toHaveBeenCalledTimes(1)
     })
 
     it('a denied PIN records nothing', async () => {

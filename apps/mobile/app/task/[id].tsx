@@ -24,7 +24,7 @@ import { ScreenContainer } from '../../components/layout/ScreenContainer'
 import { useAppTheme, readableOnLoose, type Palette } from '../../theme'
 import { assignedIds, assigneesLabel, membersFor } from '../../lib/member-assign'
 import { assignedToHint, completionState, sharedProgressLabel } from '../../lib/tasks-segment'
-import { completedByLabel } from '../../lib/completion-actor'
+import { completedByLabel, historyMemberHeading } from '../../lib/completion-actor'
 
 const MAX_STAR_ICONS = 5
 const HISTORY_LIMIT = 20
@@ -125,9 +125,11 @@ export default function TaskDetailScreen() {
   const canComplete = completion?.canComplete ?? true
   const blocked = completedToday || !canComplete
 
+  // The earner, looked up with removed members included: a removed one reads
+  // "A former member" (lib/completion-actor), like the actor line.
   const memberName = useCallback(
-    (memberId: string) => members.find((m) => m.id === memberId)?.name ?? 'Someone',
-    [members]
+    (memberId: string) => historyMemberHeading(memberId, historyMembers),
+    [historyMembers]
   )
 
   // The hook's mutation stays pending until the refetch lands; this ref closes

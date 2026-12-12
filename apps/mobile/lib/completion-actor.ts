@@ -20,6 +20,23 @@ export interface ActorCompletion {
 export const FORMER_MEMBER = 'a former member'
 
 /**
+ * A member's display name for the history, or "a former member" when they
+ * were removed (soft-deleted) or are not in `members` (which should include
+ * removed members). A blank name reads "Someone".
+ */
+export function historyMemberName(memberId: string, members: readonly ActorMember[]): string {
+  const m = members.find((x) => x.id === memberId)
+  if (!m || m.deleted_at) return FORMER_MEMBER
+  return m.name.trim() || 'Someone'
+}
+
+/** historyMemberName as a heading: "A former member" starts with a capital. */
+export function historyMemberHeading(memberId: string, members: readonly ActorMember[]): string {
+  const name = historyMemberName(memberId, members)
+  return name === FORMER_MEMBER ? 'A former member' : name
+}
+
+/**
  * The history line for who marked a completion done, or null when there is
  * nothing to add:
  *   - completed_by NULL: recorded before v7 (or with nobody picked on the
@@ -32,7 +49,5 @@ export const FORMER_MEMBER = 'a former member'
 export function completedByLabel(completion: ActorCompletion, members: readonly ActorMember[]): string | null {
   const actorId = completion.completed_by
   if (!actorId || actorId === completion.member_id) return null
-  const actor = members.find((m) => m.id === actorId)
-  if (!actor || actor.deleted_at) return `Marked done by ${FORMER_MEMBER}`
-  return `Marked done by ${actor.name.trim() || 'Someone'}`
+  return `Marked done by ${historyMemberName(actorId, members)}`
 }

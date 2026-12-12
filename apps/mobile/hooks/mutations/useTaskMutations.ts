@@ -97,12 +97,14 @@ type CompletableTask = Task & { memberIds?: readonly string[] | null };
  */
 function useCompleteRunner() {
   const queryClient = useQueryClient();
-  const { household, currentMember, members, timezone } = useHousehold();
+  const { household, currentMember, currentMemberStored, members, timezone } = useHousehold();
 
   const run = async (task: CompletableTask, memberId: string) => {
     const repos = await getRepos();
     return completeTaskFor(task, memberId, {
       actorId: currentMember?.id,
+      // Only the stored profile is recorded as completed_by, never the fallback.
+      actorIsStored: currentMemberStored,
       activeMemberIds: members.map((m) => m.id),
       dayStartIso: householdDayWindow(timezone).startIso,
       requireAdmin: (reason) => requireAdminAccess(reason),

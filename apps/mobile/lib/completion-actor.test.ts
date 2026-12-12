@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { completedByLabel, FORMER_MEMBER } from './completion-actor'
+import { completedByLabel, FORMER_MEMBER, historyMemberHeading, historyMemberName } from './completion-actor'
 
 const MEMBERS = [
   { id: 'mom', name: 'Mom', deleted_at: null },
@@ -38,5 +38,20 @@ describe('completedByLabel', () => {
 
   it('a removed earner credited by a parent still names the parent', () => {
     expect(completedByLabel({ member_id: 'ex', completed_by: 'mom' }, MEMBERS)).toBe('Marked done by Mom')
+  })
+})
+
+describe('historyMemberName / historyMemberHeading (the earner and the actor)', () => {
+  it('uses the display name of an active member', () => {
+    expect(historyMemberName('mom', MEMBERS)).toBe('Mom')
+    expect(historyMemberHeading('bo', MEMBERS)).toBe('Bo')
+    expect(historyMemberName('blank', MEMBERS)).toBe('Someone')
+  })
+
+  it('a removed or unknown earner is "a former member", not "Someone" and not their old name', () => {
+    expect(historyMemberName('ex', MEMBERS)).toBe('a former member')
+    expect(historyMemberName('gone', MEMBERS)).toBe('a former member')
+    expect(historyMemberHeading('ex', MEMBERS)).toBe('A former member')
+    expect(historyMemberHeading('gone', [])).toBe('A former member')
   })
 })
