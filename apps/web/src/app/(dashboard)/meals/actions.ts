@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateRecipe, generateMealPlan, parseRecipeFromText, extractRecipeFromImage } from '@/lib/ai'
 import { meteredAiCall } from '@/lib/usage'
+import { isStorableSourceUrl } from '@/lib/recipe-source-url'
 import type {
   RecipeIngredient,
   GeneratedRecipe,
@@ -18,6 +19,15 @@ import type {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * True when an insert failed only because recipes.source_url does not exist yet
+ * (migration 00045 not applied): PostgREST reports PGRST204, Postgres 42703.
+ */
+function isMissingSourceUrlColumn(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false
+  return (error.code === 'PGRST204' || error.code === '42703') && (error.message ?? '').includes('source_url')
+}
 
 async function getAuthUser() {
   const supabase = await createClient()
@@ -172,8 +182,17 @@ export async function createRecipe(formData: FormData) {
   const imageUrl = formData.get('image_url') as string | null
   const source = (formData.get('source') as string) || 'manual'
   const tagsRaw = formData.get('tags') as string | null
+  const sourceUrlRaw = formData.get('source_url')
 
   if (!title?.trim()) return { error: 'Title is required' }
+
+  // The page a recipe was imported from (link import). Only an http(s) link is
+  // stored, because the recipe page offers it as a link to open.
+  let sourceUrl: string | null = null
+  if (typeof sourceUrlRaw === 'string' && sourceUrlRaw.trim() !== '') {
+    if (!isStorableSourceUrl(sourceUrlRaw.trim())) return { error: 'The source link is not a valid web address' }
+    sourceUrl = sourceUrlRaw.trim()
+  }
 
   const { data: callerMember } = await admin
     .from('members')
@@ -209,20 +228,28 @@ export async function createRecipe(formData: FormData) {
     ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean)
     : []
 
-  const { data: recipe, error } = await admin
+  const row = {
+    household_id: householdId,
+    title: title.trim(),
+    description: description?.trim() || null,
+    ingredients: ingredients as unknown as import('@/types/database').Json,
+    instructions: instructions as unknown as import('@/types/database').Json,
+    image_url: imageUrl?.trim() || null,
+    source,
+    tags,
+  }
+
+  let { data: recipe, error } = await admin
     .from('recipes')
-    .insert({
-      household_id: householdId,
-      title: title.trim(),
-      description: description?.trim() || null,
-      ingredients: ingredients as unknown as import('@/types/database').Json,
-      instructions: instructions as unknown as import('@/types/database').Json,
-      image_url: imageUrl?.trim() || null,
-      source,
-      tags,
-    })
+    .insert(sourceUrl ? { ...row, source_url: sourceUrl } : row)
     .select()
     .single()
+
+  // Until migration 00045 is applied the column is missing: save the recipe
+  // without its source link rather than failing the import.
+  if (sourceUrl && isMissingSourceUrlColumn(error)) {
+    ;({ data: recipe, error } = await admin.from('recipes').insert(row).select().single())
+  }
 
   if (error) return { error: error.message }
 

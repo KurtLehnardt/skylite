@@ -445,6 +445,8 @@ export interface Database {
           instructions: Json
           image_url: string | null
           source: string
+          /** Migration 00045. Optional until that migration is applied everywhere. */
+          source_url?: string | null
           tags: string[]
           created_at: string
           updated_at: string
@@ -458,6 +460,7 @@ export interface Database {
           instructions?: Json
           image_url?: string | null
           source?: string
+          source_url?: string | null
           tags?: string[]
           created_at?: string
           updated_at?: string
@@ -471,6 +474,7 @@ export interface Database {
           instructions?: Json
           image_url?: string | null
           source?: string
+          source_url?: string | null
           tags?: string[]
           created_at?: string
           updated_at?: string
