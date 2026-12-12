@@ -5,8 +5,7 @@ import {
   filterEvents,
   filterSummary,
   memberChipLabel,
-  parseFilter,
-  serializeFilter,
+  toggleActiveMember,
   toggleFilterMember,
 } from './calendar-filter'
 
@@ -85,17 +84,11 @@ describe('filterEvents', () => {
   })
 })
 
-describe('stored value', () => {
-  it('round-trips and removes duplicates', () => {
-    expect(parseFilter(serializeFilter(['ann', 'bo', 'ann']))).toEqual(['ann', 'bo'])
-  })
-
-  it('reads a missing, corrupt or wrongly shaped value as no selection', () => {
-    expect(parseFilter(null)).toEqual([])
-    expect(parseFilter('')).toEqual([])
-    expect(parseFilter('{broken')).toEqual([])
-    expect(parseFilter('{"a":1}')).toEqual([])
-    expect(parseFilter('["ann",3,"",null,"bo"]')).toEqual(['ann', 'bo'])
+describe('toggleActiveMember', () => {
+  it('toggles a member and drops ids of members who are no longer active', () => {
+    expect(toggleActiveMember(['ann', 'zed'], 'bo', ACTIVE)).toEqual(['ann', 'bo'])
+    expect(toggleActiveMember(['ann', 'zed'], 'ann', ACTIVE)).toEqual([])
+    expect(toggleActiveMember(['zed'], 'cy', ACTIVE)).toEqual(['cy'])
   })
 })
 

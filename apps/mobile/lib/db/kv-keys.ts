@@ -47,12 +47,6 @@ export const KV_KEYS = {
    */
   tasksCollapsedGroups: 'tasks.collapsedGroups',
   /**
-   * The member chips picked on the Calendar screen: a JSON array of member ids
-   * (lib/calendar-filter.ts). Empty or absent means every member shows.
-   * Device preference; not in BACKUP_KV_KEYS.
-   */
-  calendarMemberFilter: 'calendar.memberFilter',
-  /**
    * The screensaver settings: one JSON object (lib/screensaver/settings.ts).
    * Device preference (each wall iPad decides for itself); not in BACKUP_KV_KEYS.
    */

@@ -20,8 +20,7 @@ import WeekView from '../../../components/calendar/WeekView'
 import DayView from '../../../components/calendar/DayView'
 import ScheduleView from '../../../components/calendar/ScheduleView'
 import MemberFilterBar from '../../../components/calendar/MemberFilterBar'
-import { useCalendarMemberFilter } from '../../../hooks/useCalendarMemberFilter'
-import { effectiveSelection, filterEvents, filterSummary } from '../../../lib/calendar-filter'
+import { effectiveSelection, filterEvents, filterSummary, toggleActiveMember } from '../../../lib/calendar-filter'
 import EventForm from '../../../components/events/EventForm'
 import { TwoPane } from '../../../components/layout/TwoPane'
 import { useBreakpoint } from '../../../hooks/useBreakpoint'
@@ -91,7 +90,8 @@ export default function CalendarScreen() {
 
   // Member filter chips: the stored selection reduced to active members, so a
   // removed member can never hide the whole calendar.
-  const { selected: storedFilter, toggle: toggleFilter, clear: clearFilter } = useCalendarMemberFilter()
+  // Kept in memory for the session only: it resets when the app restarts.
+  const [storedFilter, setStoredFilter] = useState<string[]>([])
   const activeMemberIds = useMemo(() => members.map((m) => m.id), [members])
   const filterSelection = useMemo(
     () => effectiveSelection(storedFilter, activeMemberIds),
@@ -110,18 +110,16 @@ export default function CalendarScreen() {
   )
   const handleToggleMember = useCallback(
     (memberId: string) => {
-      toggleFilter(memberId)
-      const base = filterSelection.includes(memberId)
-        ? filterSelection.filter((id) => id !== memberId)
-        : [...filterSelection, memberId]
-      announceFilter(base)
+      const next = toggleActiveMember(storedFilter, memberId, activeMemberIds)
+      setStoredFilter(next)
+      announceFilter(next)
     },
-    [toggleFilter, filterSelection, announceFilter]
+    [storedFilter, activeMemberIds, announceFilter]
   )
   const handleClearFilter = useCallback(() => {
-    clearFilter()
+    setStoredFilter([])
     announceFilter([])
-  }, [clearFilter, announceFilter])
+  }, [announceFilter])
 
   // The split view's schedule pane shows the selected day, which may sit
   // outside the browsed month. Fetch just that day separately rather than
@@ -205,7 +203,7 @@ export default function CalendarScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-    <View style={styles.container} accessible accessibilityLabel="Calendar screen">
+    <View style={styles.container}>
       {/* View Switcher, capped at 480pt and centred on wide screens */}
       <View style={styles.viewSwitcherBar}>
       <View style={styles.viewSwitcher}>

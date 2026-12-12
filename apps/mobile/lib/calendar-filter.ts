@@ -25,6 +25,18 @@ export function toggleFilterMember(selected: readonly string[], memberId: string
 }
 
 /**
+ * Tap on a chip: toggles the member in the selection that is in force, so ids
+ * of members who are no longer active are dropped at the same time.
+ */
+export function toggleActiveMember(
+  selected: readonly string[],
+  memberId: string,
+  activeMemberIds: readonly string[],
+): string[] {
+  return toggleFilterMember(effectiveSelection(selected, activeMemberIds), memberId)
+}
+
+/**
  * The selection that is in force: the stored ids that are still active
  * members, in the members' order, without duplicates. A removed member's id
  * is dropped, so a stale selection can never hide everything.
@@ -56,23 +68,6 @@ export function filterEvents<T extends FilterableEvent>(
 ): T[] {
   if (effectiveSelection(selected, activeMemberIds).length === 0) return events
   return events.filter((e) => eventMatchesFilter(e, selected, activeMemberIds))
-}
-
-/** The stored value for a selection: a JSON array of ids. */
-export function serializeFilter(selected: readonly string[]): string {
-  return JSON.stringify([...new Set(selected)])
-}
-
-/** A selection from the stored value; empty for a missing, corrupt or non-array value. */
-export function parseFilter(raw: string | null | undefined): string[] {
-  if (!raw) return []
-  try {
-    const value: unknown = JSON.parse(raw)
-    if (!Array.isArray(value)) return []
-    return [...new Set(value.filter((v): v is string => typeof v === 'string' && v.length > 0))]
-  } catch {
-    return []
-  }
 }
 
 /** Accessibility label of a member chip; its selected state is announced separately. */
