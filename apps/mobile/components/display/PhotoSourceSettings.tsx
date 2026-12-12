@@ -72,13 +72,16 @@ export function PhotoSourceSettings({ settings, change, disabled = false }: Prop
             : `${markedCount} ${markedCount === 1 ? 'album is' : 'albums are'} marked in Photos.`}
         </Text>
       )}
-      {empty && <Text style={styles.hint}>With no photos to show, the screensaver shows the clock alone.</Text>}
+      {empty && <Text style={styles.hint}>With no photos or videos to show, the screensaver shows the clock alone.</Text>}
 
       <Text style={[styles.title, styles.spaced]}>Show each photo for</Text>
       <View style={styles.chipRow} accessibilityRole="radiogroup">
         {INTERVAL_SECONDS_OPTIONS.map((s) => chip(`${s} sec`, settings.intervalSeconds === s, () => change({ intervalSeconds: s }), `i${s}`))}
       </View>
-      <Text style={styles.hint}>With Reduce Motion on, photos stay twice as long and change without a fade.</Text>
+      <Text style={styles.hint}>
+        Videos in the albums play muted, and stay until they end or this time has passed, whichever is longer. Tap the speaker button to hear one.
+        With Reduce Motion on, photos stay twice as long and change without a fade, and videos show their first frame without playing.
+      </Text>
 
       <View style={[styles.row, styles.spaced]}>
         <Text style={styles.label}>Shuffle</Text>

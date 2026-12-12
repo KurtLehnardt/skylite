@@ -232,7 +232,7 @@ export interface ArchiveDeps {
 export function restoreArchiveNote(scan: { files: number; bytes: number; present: number }): string {
   const total = scan.files + scan.present
   return (
-    `This backup also contains ${total} photo and picture file(s).` +
+    `This backup also contains ${total} photo, video and picture file(s).` +
     (scan.present > 0 ? ` ${scan.present} of them are already on this iPad.` : '') +
     (scan.files > 0 ? ` About ${formatBytes(scan.bytes)} will be copied.` : '')
   )
@@ -471,7 +471,7 @@ export function includePhotosConfirmMessage(
   left: { missing: number; skipped: number } = { missing: 0, skipped: 0 }
 ): string {
   return (
-    `This backup includes ${files} photo and picture file(s), about ${formatBytes(extraBytes)} more than a ` +
+    `This backup includes ${files} photo, video and picture file(s), about ${formatBytes(extraBytes)} more than a ` +
     'backup without them, so the file will be much larger.' +
     (left.missing > 0 ? ` ${left.missing} file(s) are not on this iPad and are left out.` : '') +
     (left.skipped > 0 ? ` ${left.skipped} file(s) have names too long for a backup and are left out.` : '') +

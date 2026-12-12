@@ -1,8 +1,9 @@
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { Animated, StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
-import { incomingSlot, initialLayers, layersReducer } from '../../lib/screensaver/layers'
+import { incomingSlot, initialLayers, layersReducer, videoLayerLingers } from '../../lib/screensaver/layers'
 import type { Slide } from '../../lib/screensaver/slideshow'
+import { VideoLayer } from './VideoLayer'
 
 interface SlideshowLayersProps {
   /** The photo to show. */
@@ -11,8 +12,14 @@ interface SlideshowLayersProps {
   next: Slide | null
   /** Crossfade length; 0 swaps in one frame (Reduce Motion). */
   fadeMs: number
-  /** A photo could not be decoded: the scheduler skips it. */
+  /** A photo could not be decoded (or a video loaded): the scheduler skips it. */
   onFailed: (id: string) => void
+  /** Videos: sound off, as the toggle says. */
+  muted: boolean
+  /** Videos play (false with Reduce Motion). */
+  playVideos: boolean
+  /** A video reached its end. */
+  onVideoEnded: (id: string) => void
 }
 
 /**
@@ -31,17 +38,39 @@ interface SlideshowLayersProps {
  * photo is ignored); a photo that fails to load is reported and the scheduler
  * moves on.
  */
-export function SlideshowLayers({ current, next, fadeMs, onFailed }: SlideshowLayersProps) {
+export function SlideshowLayers({ current, next, fadeMs, onFailed, muted, playVideos, onVideoEnded }: SlideshowLayersProps) {
   const [state, dispatch] = useReducer(layersReducer, initialLayers)
   const opacity = useRef([new Animated.Value(0), new Animated.Value(0)]).current
 
-  // Put the right photos in the layers.
+  // Only photos go in the image layers; the next slide is prepared only when it is a photo.
+  const nextPhoto = next && next.kind === 'photo' ? next : null
+  // Put the right photos in the layers. A video current is drawn by the video layer below.
   useEffect(() => {
-    dispatch({ type: 'sync', current, next })
-  }, [current, next, state.swapping, state.front])
+    if (current.kind === 'video') dispatch({ type: 'syncVideo', next: nextPhoto })
+    else dispatch({ type: 'sync', current, next: nextPhoto })
+  }, [current, nextPhoto, state.swapping, state.front])
+
+  // The video layer: the current video, or the one just left until the photo after it is in front.
+  const [lastVideo, setLastVideo] = useState<Slide | null>(null)
+  // The kind of the slide before the current one, and (fixed when a video becomes current) whether that was a video.
+  const prevKind = useRef<'photo' | 'video' | null>(null)
+  const mount = useRef<{ id: string | null; instant: boolean }>({ id: null, instant: false })
+  if (current.kind === 'video' && mount.current.id !== current.id) {
+    // A video that follows a video starts opaque on black: a fade would show the old photo underneath.
+    mount.current = { id: current.id, instant: prevKind.current === 'video' }
+  }
+  useEffect(() => {
+    if (current.kind === 'video') setLastVideo(current)
+    else if (state.slots[state.front]?.id === current.id) setLastVideo(null)
+  }, [current, state.slots, state.front])
+  useEffect(() => {
+    prevKind.current = current.kind
+  }, [current.id, current.kind])
+  const lingering = videoLayerLingers(lastVideo, current, state)
+  const videoSlide = current.kind === 'video' ? current : lingering ? lastVideo : null
 
   // The incoming photo is loaded: fade it in. The old photo stays fully visible underneath until the new one is opaque: no dip to black.
-  const incoming = incomingSlot(state, current)
+  const incoming = current.kind === 'video' ? null : incomingSlot(state, current)
   const front = state.front
   useEffect(() => {
     if (incoming === null) return
@@ -98,6 +127,24 @@ export function SlideshowLayers({ current, next, fadeMs, onFailed }: SlideshowLa
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {layer(0)}
       {layer(1)}
+      {videoSlide && (
+        <VideoLayer
+          key={videoSlide.id}
+          slide={videoSlide}
+          muted={muted}
+          play={playVideos}
+          // A lone video loops: there is no next slide to move to.
+          loop={next === null}
+          instant={mount.current.id === videoSlide.id && mount.current.instant}
+          fadeMs={fadeMs}
+          // The slide is a photo now: pause the video at once. It fades out once that photo has loaded.
+          leaving={current.kind !== 'video'}
+          fadeOut={current.kind !== 'video' && incoming !== null}
+          onEnded={onVideoEnded}
+          onFailed={onFailed}
+          onGone={() => setLastVideo(null)}
+        />
+      )}
     </View>
   )
 }

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlaylistEntry } from './playlist'
 import { buildPlaylist, passSeed } from './playlist'
+import { MAX_VIDEO_SECONDS, VIDEO_END_GRACE_MS } from '../video'
 import { MIN_INTERVAL_MS, createSlideshow, type Arrange, type Slideshow, type SlideshowOptions } from './slideshow'
 
-const entry = (id: string, caption: string | null = null): PlaylistEntry => ({ id, fileName: `${id}.jpg`, caption })
+const entry = (id: string, caption: string | null = null): PlaylistEntry => ({ id, fileName: `${id}.jpg`, caption, kind: 'photo', durationSeconds: null })
 const list = (...ids: string[]) => ids.map((i) => entry(i))
 
 let missing: Set<string>
@@ -450,5 +451,160 @@ describe('resume (shuffle off)', () => {
     vi.advanceTimersByTime(10_000)
     s.setEntries(list('a', 'b', 'c')) // an unrelated change later does not jump back
     expect(cur(s)).toBe('c')
+  })
+})
+
+describe('videos (#179)', () => {
+  const video = (id: string, durationSeconds: number | null = 30): PlaylistEntry => ({
+    id,
+    fileName: `${id}.mov`,
+    caption: null,
+    kind: 'video',
+    durationSeconds,
+  })
+
+  it('exposes the kind and length of the slide on screen', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 14), entry('a')])
+    s.start()
+    expect(s.getSnapshot().current).toMatchObject({ id: 'v', kind: 'video', durationSeconds: 14 })
+    expect(s.getSnapshot().next).toMatchObject({ id: 'a', kind: 'photo' })
+  })
+
+  it('a video that ends before the interval still stays the whole interval', () => {
+    const s = make(10_000)
+    s.setEntries([video('v'), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(3_000)
+    s.reportVideoEnded('v')
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(6_999)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(1)
+    expect(cur(s)).toBe('a')
+  })
+
+  it('a video longer than the interval plays to its end, then the show moves on at once', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(10_000)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(20_000)
+    expect(cur(s)).toBe('v')
+    s.reportVideoEnded('v')
+    expect(cur(s)).toBe('a')
+  })
+
+  it('a video that never ends is left after its length plus the grace, and no timer is left over', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(40_000 + VIDEO_END_GRACE_MS - 1)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(1)
+    expect(cur(s)).toBe('a')
+    expect(vi.getTimerCount()).toBe(1) // the photo's own interval
+  })
+
+  it('a video with an unknown length is capped at the longest allowed clip plus the grace', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', null), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(MAX_VIDEO_SECONDS * 1000 + VIDEO_END_GRACE_MS - 1)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(1)
+    expect(cur(s)).toBe('a')
+  })
+
+  it('an end reported for another slide, or after it moved on, changes nothing', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a'), entry('b')])
+    s.start()
+    s.reportVideoEnded('a')
+    s.reportVideoEnded('nope')
+    vi.advanceTimersByTime(10_000)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(30_000 + VIDEO_END_GRACE_MS)
+    expect(cur(s)).toBe('a')
+    s.reportVideoEnded('v')
+    expect(cur(s)).toBe('a')
+  })
+
+  it('keeps at most one timer while a video plays', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(10_000)
+    expect(vi.getTimerCount()).toBe(1)
+    s.reportVideoEnded('v')
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('with videos not playing (Reduce Motion) a video is held for the interval like a photo', () => {
+    const s = make(10_000)
+    s.setVideosPlay(false)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(10_000)
+    expect(cur(s)).toBe('a')
+  })
+
+  it('turning videos off while one is on screen re-arms it as a still', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    vi.advanceTimersByTime(10_000)
+    s.setVideosPlay(false)
+    vi.advanceTimersByTime(10_000)
+    expect(cur(s)).toBe('a')
+  })
+
+  it('a lone video has no timer (the view loops it)', () => {
+    const s = make(10_000)
+    s.setEntries([video('v')])
+    s.start()
+    expect(cur(s)).toBe('v')
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(600_000)
+    expect(cur(s)).toBe('v')
+  })
+
+  it('pause cancels the timer and resume starts the video interval again', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 40), entry('a')])
+    s.start()
+    s.pause()
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(60_000)
+    expect(cur(s)).toBe('v')
+    s.resume()
+    vi.advanceTimersByTime(9_999)
+    expect(cur(s)).toBe('v')
+    vi.advanceTimersByTime(1)
+    expect(cur(s)).toBe('v') // minimum passed, still playing: waits for the end
+    s.reportVideoEnded('v')
+    expect(cur(s)).toBe('a')
+  })
+
+  it('a video that fails to load is skipped', () => {
+    const s = make(10_000)
+    s.setEntries([video('v'), entry('a')])
+    s.start()
+    s.reportFailed('v')
+    expect(cur(s)).toBe('a')
+  })
+
+  it('a video then the next pass: two videos in a row each play to their end', () => {
+    const s = make(10_000)
+    s.setEntries([video('v', 25), video('w', 25)])
+    s.start()
+    vi.advanceTimersByTime(12_000)
+    s.reportVideoEnded('v')
+    expect(cur(s)).toBe('w')
+    vi.advanceTimersByTime(12_000)
+    s.reportVideoEnded('w')
+    expect(cur(s)).toBe('v')
   })
 })

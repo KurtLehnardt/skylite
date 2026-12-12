@@ -8,15 +8,17 @@ import { createSlideshow, type Arrange, type Slideshow, type SlideshowSnapshot }
  * React binding for the slideshow store (lib/screensaver/slideshow.ts). The
  * store lives as long as the overlay content does: it starts on mount and
  * stops (timer released, listeners gone) on unmount. It pauses while the app
- * is not active, and applies a new playlist or interval without restarting.
+ * is not active (the video layer pauses its player at the same moment), and applies a new playlist or interval without restarting.
  */
 export function useSlideshow(
   entries: readonly PlaylistEntry[],
   arrange: Arrange,
   intervalMs: number,
   /** The photo to start at (resume), read once when the overlay appears. */
-  startId: string | null
-): SlideshowSnapshot & { reportFailed: (id: string) => void } {
+  startId: string | null,
+  /** Videos play (false with Reduce Motion: a video is held like a photo). */
+  videosPlay = true
+): SlideshowSnapshot & { reportFailed: (id: string) => void; reportVideoEnded: (id: string) => void } {
   const [store] = useState<Slideshow>(() =>
     createSlideshow({ resolveUri: (e) => mediaFileUri(e.fileName), arrange }, intervalMs, { startId })
   )
@@ -25,6 +27,10 @@ export function useSlideshow(
   useEffect(() => {
     store.setIntervalMs(intervalMs)
   }, [store, intervalMs])
+
+  useEffect(() => {
+    store.setVideosPlay(videosPlay)
+  }, [store, videosPlay])
 
   useEffect(() => {
     store.setArrange(arrange)
@@ -45,5 +51,6 @@ export function useSlideshow(
   }, [store])
 
   const reportFailed = useCallback((id: string) => store.reportFailed(id), [store])
-  return { current: snapshot.current, next: snapshot.next, reportFailed }
+  const reportVideoEnded = useCallback((id: string) => store.reportVideoEnded(id), [store])
+  return { current: snapshot.current, next: snapshot.next, reportFailed, reportVideoEnded }
 }

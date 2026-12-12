@@ -24,6 +24,8 @@ export interface PhotoImportDeps {
   newId(): string
   /** The size of a picked item whose size the picker did not report. */
   readSize(uri: string): Promise<{ width: number; height: number }>
+  /** Size in bytes of a picked file (a video whose size the picker did not report), or null when unknown. */
+  readFileSize?(uri: string): number | null
   /** Copy a picked file into photos/<name>; throws on failure. */
   storeFile(sourceUri: string, name: string): string
   deleteFile(name: string): boolean
@@ -73,6 +75,19 @@ export async function runPhotoImport(
     // Fill in sizes the picker left out, so the size limit can be checked.
     const assets: PickedAsset[] = []
     for (const a of picked) {
+      if (a.type === 'video' || a.mimeType?.toLowerCase().startsWith('video/')) {
+        // Videos keep the size the picker gave (none is fine), but their file size must be known for the cap.
+        let fileSize = a.fileSize ?? null
+        if (fileSize === null) {
+          try {
+            fileSize = deps.readFileSize?.(a.uri) ?? null
+          } catch {
+            fileSize = null
+          }
+        }
+        assets.push({ ...a, fileSize })
+        continue
+      }
       if (a.width && a.height) {
         assets.push(a)
         continue
@@ -126,10 +141,11 @@ export async function runPhotoImport(
           id: rowId,
           household_id: opts.householdId,
           album_id: opts.albumId,
-          type: 'photo',
+          type: item.kind,
           file_name: stored,
           width,
           height,
+          ...(item.kind === 'video' ? { duration_seconds: item.durationSeconds } : {}),
           taken_at: item.takenAt,
         })
         imported++

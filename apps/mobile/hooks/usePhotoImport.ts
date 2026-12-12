@@ -28,6 +28,15 @@ function readSize(uri: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => RNImage.getSize(uri, (width, height) => resolve({ width, height }), reject))
 }
 
+function readFileSize(uri: string): number | null {
+  try {
+    const f = new File(uri)
+    return f.exists ? f.size : null
+  } catch {
+    return null
+  }
+}
+
 function discardTemp(uri: string): void {
   try {
     const f = new File(uri)
@@ -38,7 +47,7 @@ function discardTemp(uri: string): void {
 }
 
 /**
- * Add photos from the photo library: permission check, the system picker
+ * Add photos and videos from the photo library: permission check, the system picker
  * (multi-select, up to MAX_IMPORT_BATCH), then runPhotoImport with progress
  * and Cancel. `progress` is null when no import is running.
  */
@@ -80,7 +89,7 @@ export function usePhotoImport(householdId: string | undefined): {
           return
         }
         const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
+          mediaTypes: ['images', 'videos'],
           allowsMultipleSelection: true,
           selectionLimit: limit,
           orderedSelection: true,
@@ -96,6 +105,8 @@ export function usePhotoImport(householdId: string | undefined): {
           width: a.width,
           height: a.height,
           exif: a.exif ?? null,
+          duration: a.duration ?? null,
+          fileSize: a.fileSize ?? null,
         }))
         setPicking(false)
         cancelled.current = false
@@ -104,6 +115,7 @@ export function usePhotoImport(householdId: string | undefined): {
         const deps: PhotoImportDeps = {
           newId: generateId,
           readSize,
+          readFileSize,
           downscale: downscalePhoto,
           storeFile: storeMediaFile,
           deleteFile: deleteMediaFile,

@@ -20,6 +20,7 @@ const archive = await import('./archive')
 const { ARCHIVE_JSON_ENTRY, archiveFileName, estimatePhotoBackup, formatBytes, isArchiveFile, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_REWARD_IMAGE_BYTES } = archive
 const { BLOCK, CHUNK_BYTES, encodeHeader, entryBytes, finishArchive, writeEntry } = await import('./tar')
 const { exportJson, BACKUP_KV_KEYS } = await import('../db/backup')
+const { MAX_VIDEO_BYTES } = await import('../video')
 const { KV_KEYS, kvGet } = await import('../db/kv')
 const { getIncludePhotos, setIncludePhotos } = await import('./include-photos')
 
@@ -52,7 +53,7 @@ async function seed(d: Db, opts: { name?: string; photos?: string[]; reward?: st
   for (const [i, n] of (opts.photos ?? []).entries()) {
     await d.run(`INSERT INTO media (id, household_id, type, file_name) VALUES (?, 'h1', ?, ?)`, [
       `p${i}`,
-      n.endsWith('.mov') ? 'video' : 'photo',
+      /\.(mov|mp4|m4v)$/i.test(n) ? 'video' : 'photo',
       n,
     ])
   }
@@ -238,7 +239,7 @@ describe('size estimate', () => {
     const { ok, ui: u } = await runBackup({ includePhotos: true, confirm: [false] })
     expect(ok).toBe(false)
     const message = String(u.confirm.mock.calls[0][1])
-    expect(message).toMatch(/1 photo and picture file\(s\), about 3 MB more/)
+    expect(message).toMatch(/1 photo, video and picture file\(s\), about 3 MB more/)
     expect(message).toMatch(/much larger/)
     expect(message).toContain(INCLUDE_PHOTOS_PRIVACY_NOTE)
     expect(u.confirm.mock.calls[0][2]).toBe('Back up')
@@ -254,7 +255,7 @@ describe('size estimate', () => {
     srcIo.put(`${P.photos}/${long}`, bytesOf(10, 2))
     const { ui: u } = await runBackup({ includePhotos: true, confirm: [false] })
     const message = String(u.confirm.mock.calls[0][1])
-    expect(message).toMatch(/includes 1 photo and picture file\(s\)/)
+    expect(message).toMatch(/includes 1 photo, video and picture file\(s\)/)
     expect(message).toMatch(/ 1 file\(s\) are not on this iPad and are left out\./)
     expect(message).toMatch(/ 1 file\(s\) have names too long for a backup and are left out\./)
   })
@@ -296,7 +297,7 @@ describe('round trip with photos', () => {
     })
     const { result, ui: ru, readText } = await runRestore(shared!, { afterRestore })
     expect(result?.counts.media).toBe(3)
-    expect(String(ru.confirm.mock.calls[0][1])).toMatch(/also contains 3 photo and picture file\(s\)/)
+    expect(String(ru.confirm.mock.calls[0][1])).toMatch(/also contains 3 photo, video and picture file\(s\)/)
     expect(afterRestore).toHaveBeenCalledOnce()
     expect(readText).not.toHaveBeenCalled() // the archive is never read as text
     expect(await householdName(dst)).toBe('From backup')
@@ -336,7 +337,7 @@ describe('round trip with photos', () => {
     }
     const { result, ui: u } = await runRestore(shared!)
     expect(result?.counts.media).toBe(10)
-    expect(String(u.confirm.mock.calls[0][1])).toMatch(/10 photo and picture file\(s\)\. 9 of them are already on this iPad\. About 1 MB will be copied/)
+    expect(String(u.confirm.mock.calls[0][1])).toMatch(/10 photo, video and picture file\(s\)\. 9 of them are already on this iPad\. About 1 MB will be copied/)
     expect(staged).toEqual([`${P.staging}/photos/p9.jpg`])
     expect(dstIo.fileSize(`${P.photos}/p9.jpg`)).toBe(1024 * 1024)
   })
@@ -394,6 +395,91 @@ describe('old plain backups still restore with the archive reader in place', () 
     expect((await runRestore(new TextEncoder().encode(JSON.stringify(v5)))).result).not.toBeNull()
     expect(await householdName(dst)).toBe('Version five')
     expect((await dst.get<{ source_url: string }>('SELECT source_url FROM recipes'))?.source_url).toBe('https://example.com/soup')
+  })
+})
+
+describe('videos in a backup with photos (#179)', () => {
+  const VIDEOS = ['clip.mov', 'Beach.MP4', 'kids.m4v']
+
+  it('writes every video type next to the photos and restores them byte for byte with their rows', async () => {
+    await seed(src, { name: 'From backup', photos: ['a.jpg', ...VIDEOS] })
+    await src.run(`UPDATE media SET duration_seconds = 12, width = 1920, height = 1080 WHERE type = 'video'`)
+    srcIo.put(`${P.photos}/a.jpg`, bytesOf(300, 1))
+    srcIo.put(`${P.photos}/clip.mov`, bytesOf(CHUNK_BYTES + 17, 2))
+    srcIo.put(`${P.photos}/Beach.MP4`, bytesOf(CHUNK_BYTES * 2, 3))
+    srcIo.put(`${P.photos}/kids.m4v`, bytesOf(5, 4))
+
+    const { ok, shared } = await runBackup({ includePhotos: true })
+    expect(ok).toBe(true)
+    await seed(dst, { name: 'Before' })
+    const { result } = await runRestore(shared!)
+    expect(result?.counts.media).toBe(4)
+    expect(dstIo.bytes(`${P.photos}/clip.mov`)).toEqual(bytesOf(CHUNK_BYTES + 17, 2))
+    expect(dstIo.bytes(`${P.photos}/Beach.MP4`)).toEqual(bytesOf(CHUNK_BYTES * 2, 3))
+    expect(dstIo.bytes(`${P.photos}/kids.m4v`)).toEqual(bytesOf(5, 4))
+    const rows = await dst.all<{ type: string; duration_seconds: number | null; file_name: string }>(
+      `SELECT type, duration_seconds, file_name FROM media WHERE type = 'video' ORDER BY file_name`
+    )
+    expect(rows).toEqual([
+      { type: 'video', duration_seconds: 12, file_name: 'Beach.MP4' },
+      { type: 'video', duration_seconds: 12, file_name: 'clip.mov' },
+      { type: 'video', duration_seconds: 12, file_name: 'kids.m4v' },
+    ])
+    expect(dstIo.openHandles).toBe(0)
+  })
+
+  it('the estimate counts video files and their bytes, and a plain backup leaves them out', async () => {
+    await seed(src, { photos: ['a.jpg', 'v.mov'] })
+    srcIo.put(`${P.photos}/a.jpg`, bytesOf(100, 1))
+    srcIo.putVirtual(`${P.photos}/v.mov`, 5_000_000, 2)
+    const est = await estimatePhotoBackup(src, srcIo, P)
+    expect(est.count).toBe(2)
+    expect(est.bytes).toBe(entryBytes(100) + entryBytes(5_000_000))
+    const { ok, shared } = await runBackup({ includePhotos: false })
+    expect(ok).toBe(true)
+    expect(String.fromCharCode(shared![0])).toBe('{') // plain JSON, not a tar archive
+    expect(shared!.length).toBeLessThan(100_000) // JSON only: no video bytes
+  })
+
+  it('a large video streams in chunks both ways and never as text', async () => {
+    await seed(src, { photos: ['big.mov'] })
+    srcIo.putVirtual(`${P.photos}/big.mov`, 96 * 1024 * 1024 + 3, 9)
+    const archiveUri = `${P.cache}/${archiveFileName(NOW)}`
+    const { ok } = await runBackup({ includePhotos: true, io: srcIo })
+    expect(ok).toBe(true)
+    expect(srcIo.peakRead).toBeLessThanOrEqual(CHUNK_BYTES)
+    expect(srcIo.peakWrite).toBeLessThanOrEqual(CHUNK_BYTES)
+    expect(srcIo.readTextCalls).toEqual([])
+    expect(archiveUri).toContain('with-photos')
+  }, 120_000)
+
+  it('the per-file limit leaves room for every video the importer accepts', () => {
+    expect(MAX_VIDEO_BYTES).toBeLessThan(archive.MAX_ARCHIVE_PHOTO_BYTES)
+  })
+
+  it('a video the rows do not name, and a video named like a photo row, are skipped and not written', async () => {
+    await seed(src, { name: 'From backup', photos: ['a.jpg'] })
+    const data = tarOf([
+      [ARCHIVE_JSON_ENTRY, await jsonOf(src)],
+      ['photos/a.jpg', bytesOf(10, 1)],
+      ['photos/unreferenced.mov', bytesOf(10, 2)],
+      ['photos/sneaky.mp4', bytesOf(10, 3)],
+      ['reward-images/clip.mov', bytesOf(10, 4)],
+    ])
+    await seed(dst, { name: 'Before' })
+    const { result } = await runRestore(data)
+    expect(result).not.toBeNull()
+    expect(dstIo.under('/docs')).toEqual(['/docs', `${P.photos}`, `${P.photos}/a.jpg`])
+  })
+
+  it('places a video under the name the row holds, whatever case the archive used', async () => {
+    await seed(src, { photos: ['Holiday.MOV'] })
+    const data = tarOf([
+      [ARCHIVE_JSON_ENTRY, await jsonOf(src)],
+      ['photos/holiday.mov', bytesOf(10, 1)],
+    ])
+    await runRestore(data)
+    expect(dstIo.fileSize(`${P.photos}/Holiday.MOV`)).toBe(10)
   })
 })
 

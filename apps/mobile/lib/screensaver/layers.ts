@@ -10,6 +10,13 @@
  * the fade the layers swap roles, and the old front layer is refilled with
  * the new "next". So at most two photos are ever held, whatever the playlist.
  *
+ * Videos (#179) are not drawn by these image layers: a video player lives in
+ * its own layer above them (components/display/SlideshowLayers). While a video
+ * is the current slide, 'syncVideo' only keeps the NEXT photo prepared in the
+ * back layer; the front layer keeps the previous photo as the backdrop the
+ * video fades in over. A video is never put in an image layer (expo-image
+ * cannot decode it, and the slideshow would skip it as failed).
+ *
  * A load event is accepted only for the photo the layer holds NOW. A late
  * event from an earlier photo (the layer was refilled while it loaded) must
  * not start a fade to a photo that has not loaded.
@@ -29,6 +36,7 @@ export interface LayersState {
 
 export type LayersAction =
   | { type: 'sync'; current: Slide; next: Slide | null }
+  | { type: 'syncVideo'; next: Slide | null }
   | { type: 'loaded'; slot: SlotIndex; uri: string }
   | { type: 'swapStart' }
   | { type: 'swapDone' }
@@ -72,6 +80,10 @@ export function layersReducer(state: LayersState, action: LayersAction): LayersS
       if (state.slots[back]?.id === action.current.id) return state // preloaded: waiting to fade in
       return put(state, back, action.current)
     }
+    case 'syncVideo': {
+      if (state.swapping) return state
+      return put(state, backOf(state.front), action.next)
+    }
     case 'loaded': {
       const slide = state.slots[action.slot]
       if (!slide || uriKey(action.uri) !== uriKey(slide.uri)) return state // a late event from an earlier photo
@@ -104,4 +116,15 @@ export function incomingSlot(state: LayersState, current: Slide): SlotIndex | nu
   if (!slide || slide.id !== current.id) return null
   if (state.slots[state.front]?.id === current.id) return null
   return state.loaded[back] === uriKey(slide.uri) ? back : null
+}
+
+/**
+ * The video layer is still needed after the slide moved on from a video to a
+ * photo: until the photo is in front, the video layer fades out over it, so
+ * the change is a crossfade and not a cut. `lastVideo` is the video that was
+ * showing (null: none).
+ */
+export function videoLayerLingers(lastVideo: Slide | null, current: Slide, state: LayersState): boolean {
+  if (!lastVideo || current.kind === 'video') return false
+  return state.slots[state.front]?.id !== current.id
 }

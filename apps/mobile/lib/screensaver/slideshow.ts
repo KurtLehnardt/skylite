@@ -20,13 +20,26 @@
  *
  * Only the NEXT photo is ever prepared (the view decodes it hidden, at screen
  * size) so the crossfade has nothing to wait for.
+ *
+ * Videos (#179): a video slide stays at least one interval (the cycle interval
+ * is the shortest a slide may stay), and then moves on as soon as the video
+ * has ended (reportVideoEnded). A video that never reports its end is moved
+ * past after videoMaxHoldMs. There is still only one timer: it first runs the
+ * interval, then (when the video is still playing) the rest up to the limit.
+ * With setVideosPlay(false) (Reduce Motion) a video slide is held like a photo.
+ * A lone video (no next slide) has no timer: the view loops it.
  */
+import type { MediaType } from '../media'
+import { videoMaxHoldMs } from '../video'
 import { firstPlayable, firstPlayableAfter, reconcileStart, type PlaylistEntry } from './playlist'
 
 export interface Slide {
   id: string
   uri: string
   caption: string | null
+  /** A video slide plays; the layers draw it with a player instead of an image (#179). */
+  kind: MediaType
+  durationSeconds: number | null
 }
 
 export interface SlideshowSnapshot {
@@ -75,6 +88,10 @@ export interface Slideshow {
   resume: () => void
   /** The photo with this id could not be shown (decode error): never pick it again, move on. */
   reportFailed: (id: string) => void
+  /** The video with this id played to its end. It moves on once the interval has also passed. */
+  reportVideoEnded: (id: string) => void
+  /** Whether videos play at all. Off, a video slide is held for the interval like a photo. */
+  setVideosPlay: (play: boolean) => void
 }
 
 /** Floor for the interval, so a bad value can never spin. */
@@ -114,6 +131,9 @@ export function createSlideshow(deps: SlideshowDeps, initialIntervalMs: number, 
   let nextRef: NextRef | null = null
   // The next pass's order, kept so the end of a pass does not sort again on every refresh.
   let nextOrder: { pass: number; base: readonly PlaylistEntry[]; order: readonly PlaylistEntry[] } | null = null
+  // The video slide on screen: has the interval passed, and has the video ended.
+  let videoPlay = true
+  let video: { id: string; minElapsed: boolean; ended: boolean } | null = null
 
   const emit = () => {
     for (const l of [...listeners]) l()
@@ -121,7 +141,7 @@ export function createSlideshow(deps: SlideshowDeps, initialIntervalMs: number, 
 
   const slideOf = (list: readonly PlaylistEntry[], index: number, uri: string): Slide => {
     const e = list[index]
-    return { id: e.id, uri, caption: e.caption }
+    return { id: e.id, uri, caption: e.caption, kind: e.kind, durationSeconds: e.durationSeconds }
   }
 
   const orderOfNextPass = (): readonly PlaylistEntry[] => {
@@ -161,9 +181,13 @@ export function createSlideshow(deps: SlideshowDeps, initialIntervalMs: number, 
       a.current?.uri === next.current?.uri &&
       a.next?.id === next.next?.id &&
       a.next?.uri === next.next?.uri &&
-      a.current?.caption === next.current?.caption
+      a.current?.caption === next.current?.caption &&
+      a.current?.kind === next.current?.kind &&
+      a.current?.durationSeconds === next.current?.durationSeconds
     if (same) return
     snapshot = next
+    // A different slide on screen starts its video phases afresh.
+    if (video && video.id !== next.current?.id) video = null
     emit()
   }
 
@@ -174,11 +198,40 @@ export function createSlideshow(deps: SlideshowDeps, initialIntervalMs: number, 
     }
   }
 
+  /** The video slide on screen, when it plays (not Reduce Motion), else null. */
+  function playingVideo(): Slide | null {
+    const c = snapshot.current
+    return videoPlay && c?.kind === 'video' ? c : null
+  }
+
   /** (Re)arm the single timer: only while running, visible, and there is a next photo to go to. */
   function arm(): void {
     clearTimer()
     if (!started || paused || !snapshot.next) return
-    handle = timers.setTimeout(onTimer, intervalMs)
+    const v = playingVideo()
+    if (!v) {
+      handle = timers.setTimeout(onTimer, intervalMs)
+      return
+    }
+    if (!video || video.id !== v.id) video = { id: v.id, minElapsed: false, ended: false }
+    if (video.minElapsed) {
+      // Past the interval: leave now when it ended, else at the limit.
+      const rest = video.ended ? 0 : Math.max(0, videoMaxHoldMs(v.durationSeconds, intervalMs) - intervalMs)
+      handle = timers.setTimeout(onTimer, rest)
+    } else {
+      handle = timers.setTimeout(onVideoMinimum, intervalMs)
+    }
+  }
+
+  /** A video has been on screen for one interval. */
+  function onVideoMinimum(): void {
+    handle = null
+    if (video) video.minElapsed = true
+    if (video?.ended) {
+      advance()
+      return
+    }
+    arm()
   }
 
   function onTimer(): void {
@@ -262,6 +315,21 @@ export function createSlideshow(deps: SlideshowDeps, initialIntervalMs: number, 
       // Files may have changed while hidden.
       refresh()
       arm()
+    },
+    reportVideoEnded(id) {
+      if (!video || video.id !== id || snapshot.current?.id !== id) return
+      video.ended = true
+      // Waiting for the end: go now. Otherwise the minimum timer moves on when it fires.
+      if (video.minElapsed && started && !paused && snapshot.next) {
+        clearTimer()
+        advance()
+      }
+    },
+    setVideosPlay(play) {
+      if (play === videoPlay) return
+      videoPlay = play
+      video = null
+      if (handle !== null) arm()
     },
     reportFailed(id) {
       if (!entries.some((e) => e.id === id) && !base.some((e) => e.id === id)) return

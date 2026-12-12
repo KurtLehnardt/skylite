@@ -4,16 +4,21 @@
  * it. No React, no files, no database: the callers pass rows in and a
  * file-resolver where a file is needed, so every rule here is unit tested.
  *
- * Only ids, file names and captions are kept (PlaylistEntry), never the full
- * media rows, so a playlist of thousands of photos stays a few hundred KB.
+ * Only ids, file names, captions and a video's length are kept (PlaylistEntry),
+ * never the full media rows, so a playlist of thousands of photos stays a few hundred KB.
  */
 import type { MediaRecord } from '../db/rows'
+import type { MediaType } from '../media'
 import type { AlbumMode } from './settings'
 
 export interface PlaylistEntry {
   id: string
   fileName: string
   caption: string | null
+  /** 'video' entries play instead of showing a still (#179). */
+  kind: MediaType
+  /** A video's length in whole seconds, or null when unknown (and for photos). */
+  durationSeconds: number | null
 }
 
 /** The album fields selection needs. */
@@ -29,8 +34,7 @@ export interface Selection {
 }
 
 /**
- * The photos that may play, in the order given. Videos are out of scope
- * (#179). Items in no album never play (an album is how a photo opts in);
+ * The photos and videos that may play, in the order given. Items in no album never play (an album is how a photo opts in);
  * in 'marked' mode only albums with is_screensaver count, in 'chosen' mode
  * only the albums named (an album that no longer exists simply matches nothing).
  */
@@ -44,8 +48,9 @@ export function selectPhotos(media: readonly MediaRecord[], albums: readonly Alb
   }
   const out: PlaylistEntry[] = []
   for (const m of media) {
-    if (m.type !== 'photo' || m.album_id === null || !allowed.has(m.album_id)) continue
-    out.push({ id: m.id, fileName: m.file_name, caption: m.caption })
+    if (m.album_id === null || !allowed.has(m.album_id)) continue
+    const video = m.type === 'video'
+    out.push({ id: m.id, fileName: m.file_name, caption: m.caption, kind: video ? 'video' : 'photo', durationSeconds: video ? m.duration_seconds : null })
   }
   return out
 }

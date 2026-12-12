@@ -3,6 +3,7 @@
  * checks, the album delete choices, counts, grid sizing and the copy about
  * backups. No React Native imports, so they run under vitest.
  */
+import { spokenDuration } from './video'
 import { MAX_CAPTION_CHARS, MEDIA_TRASH_DAYS } from './media'
 import { getColumns } from './layout'
 
@@ -86,16 +87,17 @@ export function planAlbumDelete(title: string, mediaCount: number): AlbumDeleteP
 }
 
 /** Alert text for deleting photos. */
-export function photoDeleteMessage(count: number): { title: string; message: string } {
-  const what = count === 1 ? 'this photo' : `these ${count} photos`
+export function photoDeleteMessage(count: number, kind: 'photo' | 'video' = 'photo'): { title: string; message: string } {
+  const one = kind === 'video' ? 'video' : 'photo'
+  const what = count === 1 ? `this ${one}` : `these ${count} photos`
   return {
-    title: count === 1 ? 'Delete this photo?' : `Delete ${count} photos?`,
+    title: count === 1 ? `Delete this ${one}?` : `Delete ${count} photos?`,
     message: `${count === 1 ? 'It is' : 'They are'} removed from this iPad and cannot be recovered from a backup. Deleting ${what} does not touch your iPhone or iCloud photo library.`,
   }
 }
 
 /** Shown on the Photos screen wherever backups are explained (issue 175 copy requirements; the Include photos option is issue 207). */
-export const PHOTOS_STAY_NOTE = 'Photos stay on this iPad. They are never uploaded.'
+export const PHOTOS_STAY_NOTE = 'Photos and videos stay on this iPad. They are never uploaded.'
 export const PHOTOS_BACKUP_NOTE =
   'Backup files do not include the photos yet, only the albums, captions, dates and file names, until an Include photos option is added. ' +
   `Restoring an older backup keeps photos it does not list for ${MEDIA_TRASH_DAYS} days, in case you restore a newer one.`
@@ -166,10 +168,11 @@ export function gridRowLayout(rowHeight: number, rowIndex: number): { length: nu
 
 /**
  * VoiceOver label for a grid cell: 'Photo 3 of 40, taken 12 March 2025, Beach day'.
- * The date is taken_at, else 'added' with created_at; `index` is 0-based.
+ * A video says 'Video 3 of 40, 12 seconds, ...' (#179). The date is taken_at,
+ * else 'added' with created_at; `index` is 0-based.
  */
 export function photoAccessibilityLabel(
-  item: { taken_at: string | null; created_at: string; caption: string | null },
+  item: { taken_at: string | null; created_at: string; caption: string | null; type?: 'photo' | 'video'; duration_seconds?: number | null },
   index: number,
   total: number,
   locale?: string,
@@ -185,7 +188,12 @@ export function photoAccessibilityLabel(
       date = ''
     }
   }
-  const parts = [`Photo ${index + 1} of ${total}`]
+  const video = item.type === 'video'
+  const parts = [`${video ? 'Video' : 'Photo'} ${index + 1} of ${total}`]
+  if (video) {
+    const length = spokenDuration(item.duration_seconds)
+    if (length) parts.push(length)
+  }
   if (date) parts.push(`${item.taken_at ? 'taken' : 'added'} ${date}`)
   const caption = item.caption?.trim()
   if (caption) parts.push(caption)

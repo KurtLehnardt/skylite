@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { backOf, incomingSlot, initialLayers, layersReducer, uriKey, type LayersAction, type LayersState } from './layers'
+import { backOf, incomingSlot, initialLayers, layersReducer, uriKey, videoLayerLingers, type LayersAction, type LayersState } from './layers'
 import type { Slide } from './slideshow'
 
-const slide = (id: string): Slide => ({ id, uri: `file:///photos/${id}.jpg`, caption: null })
+const slide = (id: string): Slide => ({ id, uri: `file:///photos/${id}.jpg`, caption: null, kind: 'photo', durationSeconds: null })
 const run = (actions: LayersAction[], from: LayersState = initialLayers) => actions.reduce(layersReducer, from)
 const A = slide('a')
 const B = slide('b')
@@ -105,7 +105,7 @@ describe('late load events', () => {
   })
 
   it('matches the reported uri by file name: encoding and scheme do not matter', () => {
-    const odd: Slide = { id: 'x', uri: 'file:///var/mobile/Documents/photos/my%20pic.jpg', caption: null }
+    const odd: Slide = { id: 'x', uri: 'file:///var/mobile/Documents/photos/my%20pic.jpg', caption: null, kind: 'photo', durationSeconds: null }
     let s = run([{ type: 'sync', current: odd, next: null }])
     s = run([{ type: 'loaded', slot: 1, uri: '/var/mobile/Documents/photos/my pic.jpg' }], s)
     expect(incomingSlot(s, odd)).toBe(1)
@@ -136,5 +136,41 @@ describe('swap bookkeeping', () => {
 
   it('the same photo already in front is never faded in again', () => {
     expect(incomingSlot(showingA(), A)).toBeNull()
+  })
+})
+
+describe('videos (#179)', () => {
+  const V: Slide = { id: 'v', uri: 'file:///photos/v.mov', caption: null, kind: 'video', durationSeconds: 9 }
+
+  it('syncVideo prepares only the next photo in the back layer and never the video', () => {
+    const s = run([{ type: 'sync', current: A, next: B }, { type: 'syncVideo', next: C }])
+    expect(s.slots[backOf(s.front)]?.id).toBe('c')
+    expect(s.slots.some((x) => x?.id === 'v')).toBe(false)
+  })
+
+  it('syncVideo with no next photo empties the back layer and keeps the front photo as backdrop', () => {
+    const s = run([{ type: 'syncVideo', next: null }], showingA())
+    expect(s.slots[backOf(s.front)]).toBeNull()
+    expect(s.slots[s.front]?.id).toBe('a')
+  })
+
+  it('syncVideo does nothing while a fade runs', () => {
+    const s = run([{ type: 'sync', current: A, next: B }, { type: 'swapStart' }])
+    expect(layersReducer(s, { type: 'syncVideo', next: C })).toBe(s)
+  })
+
+  it('a photo prepared during a video is faded in when it becomes current', () => {
+    let s = run([{ type: 'sync', current: A, next: null }, { type: 'loaded', slot: 0, uri: A.uri }])
+    s = run([{ type: 'syncVideo', next: B }, { type: 'loaded', slot: backOf(s.front), uri: B.uri }], s)
+    s = run([{ type: 'sync', current: B, next: null }], s)
+    expect(incomingSlot(s, B)).toBe(backOf(s.front))
+  })
+
+  it('the video layer lingers until the photo after it is in front', () => {
+    const s = showingA()
+    expect(videoLayerLingers(V, B, s)).toBe(true)
+    expect(videoLayerLingers(V, A, s)).toBe(false)
+    expect(videoLayerLingers(null, B, s)).toBe(false)
+    expect(videoLayerLingers(V, V, s)).toBe(false)
   })
 })

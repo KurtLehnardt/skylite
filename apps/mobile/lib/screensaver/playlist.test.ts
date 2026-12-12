@@ -23,22 +23,31 @@ const albums = [
   { id: 'b', is_screensaver: false },
   { id: 'c', is_screensaver: true },
 ]
-const entry = (id: string): PlaylistEntry => ({ id, fileName: `${id}.jpg`, caption: null })
+const entry = (id: string): PlaylistEntry => ({ id, fileName: `${id}.jpg`, caption: null, kind: 'photo', durationSeconds: null })
 const ids = (l: readonly PlaylistEntry[]) => l.map((e) => e.id)
 
 describe('selectPhotos', () => {
   const all = [media('1', 'a'), media('2', 'b'), media('3', 'c'), media('4', null), media('5', 'a', { type: 'video', file_name: '5.mp4' })]
 
-  it("'marked' takes photos of the albums marked for the screensaver", () => {
-    expect(ids(selectPhotos(all, albums, { mode: 'marked', albumIds: ['b'] }))).toEqual(['1', '3'])
+  it("'marked' takes photos and videos of the albums marked for the screensaver", () => {
+    expect(ids(selectPhotos(all, albums, { mode: 'marked', albumIds: ['b'] }))).toEqual(['1', '3', '5'])
   })
 
   it("'chosen' takes exactly the named albums, marked or not", () => {
     expect(ids(selectPhotos(all, albums, { mode: 'chosen', albumIds: ['b', 'c'] }))).toEqual(['2', '3'])
   })
 
-  it('skips videos and photos in no album', () => {
-    expect(ids(selectPhotos(all, albums, { mode: 'chosen', albumIds: ['a'] }))).toEqual(['1'])
+  it('plays videos of the chosen albums too, and skips items in no album', () => {
+    expect(ids(selectPhotos(all, albums, { mode: 'chosen', albumIds: ['a'] }))).toEqual(['1', '5'])
+    expect(ids(selectPhotos(all, albums, { mode: 'chosen', albumIds: [] }))).toEqual([])
+  })
+
+  it('marks a video entry with its kind and length', () => {
+    const rows = [media('v', 'a', { type: 'video', file_name: 'v.mov', duration_seconds: 14 }), media('w', 'a', { type: 'video', file_name: 'w.mp4', duration_seconds: null })]
+    expect(selectPhotos(rows, albums, { mode: 'marked', albumIds: [] })).toEqual([
+      { id: 'v', fileName: 'v.mov', caption: null, kind: 'video', durationSeconds: 14 },
+      { id: 'w', fileName: 'w.mp4', caption: null, kind: 'video', durationSeconds: null },
+    ])
   })
 
   it('an album that was deleted matches nothing', () => {
@@ -48,8 +57,8 @@ describe('selectPhotos', () => {
   it('keeps the order given and carries file name and caption', () => {
     const rows = [media('z', 'a', { caption: 'Beach' }), media('y', 'a')]
     expect(selectPhotos(rows, albums, { mode: 'marked', albumIds: [] })).toEqual([
-      { id: 'z', fileName: 'z.jpg', caption: 'Beach' },
-      { id: 'y', fileName: 'y.jpg', caption: null },
+      { id: 'z', fileName: 'z.jpg', caption: 'Beach', kind: 'photo', durationSeconds: null },
+      { id: 'y', fileName: 'y.jpg', caption: null, kind: 'photo', durationSeconds: null },
     ])
   })
 

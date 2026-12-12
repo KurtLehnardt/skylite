@@ -305,6 +305,56 @@ describe('large photos are shrunk', () => {
   })
 })
 
+describe('runPhotoImport: videos (#179)', () => {
+  const clip = (i: number, over: Partial<PickedAsset> = {}): PickedAsset => ({
+    uri: `file:///cache/c${i}.mov`,
+    fileName: `c${i}.mov`,
+    mimeType: 'video/quicktime',
+    type: 'video',
+    width: 1920,
+    height: 1080,
+    duration: 9_600,
+    fileSize: 10_000_000,
+    ...over,
+  })
+  it('stores a video as a video row with its duration, never shrinks it, and discards the temp copy', async () => {
+    const downscale = vi.fn()
+    const r = await runPhotoImport(deps({ downscale }), [clip(0)], { householdId: 'h1', albumId: null })
+    expect(r).toMatchObject({ imported: 1, skipped: [] })
+    expect(downscale).not.toHaveBeenCalled()
+    const [row] = await repos.media.list('h1')
+    expect(row).toMatchObject({ type: 'video', file_name: 'id1.mov', width: 1920, height: 1080, duration_seconds: 10 })
+    expect(files.has('id1.mov')).toBe(true)
+    expect(discarded).toContain('file:///cache/c0.mov')
+  })
+  it('reads the file size when the picker gives none, and refuses a file over the cap', async () => {
+    const readFileSize = vi.fn(() => 300 * 1024 * 1024)
+    const r = await runPhotoImport(deps({ readFileSize }), [clip(0, { fileSize: null })], { householdId: 'h1', albumId: null })
+    expect(readFileSize).toHaveBeenCalled()
+    expect(r.imported).toBe(0)
+    expect(r.skipped[0].reason).toMatch(/at most 200 MB/)
+    expect(files.size).toBe(0)
+    expect(discarded).toContain('file:///cache/c0.mov')
+  })
+  it('does not ask the image decoder for the size of a video and mixes with photos', async () => {
+    const readSize = vi.fn(async () => ({ width: 800, height: 600 }))
+    const r = await runPhotoImport(deps({ readSize }), [clip(0, { width: null, height: null }), ...pick(1, { width: 800, height: 600 })], {
+      householdId: 'h1',
+      albumId: null,
+    })
+    expect(readSize).not.toHaveBeenCalled()
+    expect(r.imported).toBe(2)
+    const rows = await repos.media.list('h1', { order: 'oldest' })
+    expect(rows.map((m) => m.type).sort()).toEqual(['photo', 'video'])
+    expect(rows.find((m) => m.type === 'video')).toMatchObject({ width: null, height: null })
+  })
+  it('deletes the stored video file when its row cannot be saved', async () => {
+    const r = await runPhotoImport(deps({ createRow: async () => { throw new Error('disk full') } }), [clip(0)], { householdId: 'h1', albumId: null })
+    expect(r.imported).toBe(0)
+    expect(files.size).toBe(0)
+  })
+})
+
 describe('deleting through the repos releases the file after commit', () => {
   it('releases the file names of deleted photos and of an album deleted with its photos', async () => {
     const album = await repos.albums.create({ household_id: 'h1', title: 'A' })

@@ -18,6 +18,7 @@ import {
   type PickedAsset,
 } from './photo-import'
 import { MAX_MEDIA_ITEMS, isSafeMediaFileName, mediaFileName } from './media'
+import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS, VIDEO_TYPE_REASON, videoTooBigReason, videoTooLongReason } from './video'
 
 const asset = (over: Partial<PickedAsset> = {}): PickedAsset => ({
   uri: 'file:///cache/ImagePicker/abc.jpeg',
@@ -134,13 +135,54 @@ describe('takenAtFromExif', () => {
   })
 })
 
+describe('checkPickedPhoto: videos (#179)', () => {
+  const video = (over: Partial<PickedAsset> = {}): PickedAsset => ({
+    uri: 'file:///cache/ImagePicker/clip.mov',
+    fileName: 'IMG_0007.MOV',
+    mimeType: 'video/quicktime',
+    type: 'video',
+    width: 1920,
+    height: 1080,
+    duration: 12_400,
+    fileSize: 30_000_000,
+    ...over,
+  })
+  it('accepts a short video: extension, size, whole seconds, no shrinking, no date', () => {
+    expect(checkPickedPhoto(video(), 0)).toMatchObject({
+      ok: true,
+      item: { kind: 'video', ext: 'mov', width: 1920, height: 1080, durationSeconds: 12, downscale: null, takenAt: null, label: 'IMG_0007.MOV' },
+    })
+  })
+  it('takes the extension from the MIME type when the name has none', () => {
+    expect(checkPickedPhoto(video({ fileName: null, uri: 'file:///cache/abc', mimeType: 'video/mp4' }), 0)).toMatchObject({ ok: true, item: { ext: 'mp4' } })
+  })
+  it('refuses an unknown video type, a long video and a big file with a reason', () => {
+    expect(checkPickedPhoto(video({ fileName: 'a.avi', mimeType: 'video/x-msvideo', uri: 'file:///a.avi' }), 0)).toEqual({
+      ok: false,
+      skipped: { label: 'a.avi', reason: VIDEO_TYPE_REASON },
+    })
+    expect(checkPickedPhoto(video({ duration: (MAX_VIDEO_SECONDS + 1) * 1000 }), 0)).toMatchObject({ ok: false, skipped: { reason: videoTooLongReason() } })
+    expect(checkPickedPhoto(video({ fileSize: MAX_VIDEO_BYTES + 1 }), 0)).toMatchObject({ ok: false, skipped: { reason: videoTooBigReason() } })
+  })
+  it('keeps a video of unknown length or size (null columns)', () => {
+    expect(checkPickedPhoto(video({ duration: null, fileSize: null, width: null, height: null }), 0)).toMatchObject({
+      ok: true,
+      item: { kind: 'video', width: null, height: null, durationSeconds: null },
+    })
+  })
+  it('counts a video against the room like a photo', () => {
+    const plan = planImport([video(), video({ uri: 'file:///b.mov' })], 1)
+    expect(plan.items).toHaveLength(1)
+    expect(plan.skipped).toHaveLength(1)
+  })
+})
+
 describe('checkPickedPhoto and planImport', () => {
   it('accepts a normal photo and carries size, ext and date', () => {
     const r = checkPickedPhoto(asset({ exif: { DateTimeOriginal: '2026:12:05 17:04:11', OffsetTimeOriginal: '+00:00' } }), 0)
     expect(r).toMatchObject({ ok: true, item: { ext: 'jpg', width: 4032, height: 3024, takenAt: '2026-12-05T17:04:11.000Z', label: 'IMG_0001.JPG' } })
   })
-  it('skips videos and unknown types with a reason', () => {
-    expect(checkPickedPhoto(asset({ type: 'video' }), 0)).toMatchObject({ ok: false })
+  it('skips an unknown type with a reason', () => {
     expect(checkPickedPhoto(asset({ fileName: 'a.bmp', mimeType: 'image/bmp', uri: 'file:///a.bmp' }), 0)).toEqual({
       ok: false,
       skipped: { label: 'a.bmp', reason: PHOTO_TYPE_REASON },

@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react'
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Image } from 'expo-image'
 import { Ionicons } from '@expo/vector-icons'
 import { mediaFileUri } from '../../lib/media-files'
 import { PHOTO_MISSING_LABEL } from '../../lib/photo-albums'
+import { formatDuration, spokenDuration } from '../../lib/video'
 import { useAppTheme } from '../../theme'
 
 interface PhotoThumbProps {
@@ -19,6 +20,13 @@ interface PhotoThumbProps {
    */
   thumbnail?: boolean
   label?: string
+  /**
+   * A video (#179): a still tile with a play mark and its length instead of an
+   * image (expo-image cannot decode a video, and no poster is made: opening a
+   * player per grid cell would cost far more memory than a 2 GB iPad can spare).
+   */
+  video?: boolean
+  durationSeconds?: number | null
 }
 
 /**
@@ -36,7 +44,7 @@ interface PhotoThumbProps {
  * of 2,000 photos smooth on a 2 GB iPad. expo-image has no size cap setting for
  * its memory cache; iOS empties it on a memory warning.
  */
-function PhotoThumbComponent({ fileName, size, style, fit = 'cover', thumbnail = false, label }: PhotoThumbProps) {
+function PhotoThumbComponent({ fileName, size, style, fit = 'cover', thumbnail = false, label, video = false, durationSeconds = null }: PhotoThumbProps) {
   const { colors } = useAppTheme()
   const [failed, setFailed] = useState(false)
   const uri = useMemo(() => mediaFileUri(fileName), [fileName])
@@ -47,10 +55,28 @@ function PhotoThumbComponent({ fileName, size, style, fit = 'cover', thumbnail =
       <View
         style={[box, styles.placeholder, { backgroundColor: colors.surfaceSecondary }]}
         accessible
-        accessibilityLabel={PHOTO_MISSING_LABEL}
+        accessibilityLabel={video ? 'Video not on this iPad' : PHOTO_MISSING_LABEL}
         accessibilityRole="image"
       >
-        <Ionicons name="image-outline" size={size && size < 80 ? 20 : 32} color={colors.textTertiary} />
+        <Ionicons name={video ? 'videocam-outline' : 'image-outline'} size={size && size < 80 ? 20 : 32} color={colors.textTertiary} />
+      </View>
+    )
+  }
+  if (video) {
+    const length = formatDuration(durationSeconds)
+    return (
+      <View
+        style={[box, styles.placeholder, { backgroundColor: colors.surfaceSecondary }]}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={label ?? `Video${length ? `, ${spokenDuration(durationSeconds)}` : ''}`}
+      >
+        <Ionicons name="play-circle" size={size && size < 80 ? 28 : 48} color={colors.textSecondary} />
+        {length ? (
+          <View style={[styles.badge, { backgroundColor: colors.overlayDark }]}>
+            <Text style={[styles.badgeText, { color: colors.white }]}>{length}</Text>
+          </View>
+        ) : null}
       </View>
     )
   }
@@ -76,4 +102,6 @@ export const PhotoThumb = React.memo(PhotoThumbComponent)
 const styles = StyleSheet.create({
   fill: { width: '100%', height: '100%' },
   placeholder: { alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', right: 4, bottom: 4, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
+  badgeText: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
 })

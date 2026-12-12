@@ -129,6 +129,14 @@ describe('grid row layout (getItemLayout counts rows)', () => {
   })
 })
 
+describe('photoDeleteMessage for a video (#179)', () => {
+  it('names the video', () => {
+    expect(photoDeleteMessage(1, 'video').title).toBe('Delete this video?')
+    expect(photoDeleteMessage(1, 'video').message).toContain('Deleting this video')
+    expect(photoDeleteMessage(1).title).toBe('Delete this photo?')
+  })
+})
+
 describe('photoAccessibilityLabel', () => {
   const base = { taken_at: '2025-03-12T12:00:00.000Z', created_at: '2026-12-01T12:00:00.000Z', caption: null }
   it('says the position and the taken date', () => {
@@ -137,6 +145,13 @@ describe('photoAccessibilityLabel', () => {
   it('adds the caption, and says added when only the import date is known', () => {
     expect(photoAccessibilityLabel({ ...base, caption: ' Beach day ' }, 0, 1, 'en-GB', 'UTC')).toBe('Photo 1 of 1, taken 12 March 2025, Beach day')
     expect(photoAccessibilityLabel({ ...base, taken_at: null }, 0, 5, 'en-GB', 'UTC')).toBe('Photo 1 of 5, added 1 December 2026')
+  })
+  it('says Video and the length for a video (#179)', () => {
+    expect(photoAccessibilityLabel({ ...base, type: 'video', duration_seconds: 65 }, 1, 9, 'en-GB', 'UTC')).toBe(
+      'Video 2 of 9, 1 minute 5 seconds, taken 12 March 2025'
+    )
+    expect(photoAccessibilityLabel({ ...base, type: 'video', duration_seconds: null }, 0, 1, 'en-GB', 'UTC')).toBe('Video 1 of 1, taken 12 March 2025')
+    expect(photoAccessibilityLabel({ ...base, type: 'photo' }, 0, 1, 'en-GB', 'UTC')).toBe('Photo 1 of 1, taken 12 March 2025')
   })
   it('leaves the date out when it cannot be read', () => {
     expect(photoAccessibilityLabel({ taken_at: null, created_at: 'nope', caption: null }, 1, 2)).toBe('Photo 2 of 2')

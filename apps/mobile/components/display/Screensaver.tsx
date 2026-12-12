@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { setStatusBarHidden } from 'expo-status-bar'
-import { useAppTheme, type Palette } from '../../theme'
+import { MIN_TAP_TARGET, useAppTheme, type Palette } from '../../theme'
 import { useReduceMotion } from '../../hooks/useReduceMotion'
 import { useScreensaverPlaylist } from '../../hooks/useScreensaverPlaylist'
 import { useSlideshow } from '../../hooks/useSlideshow'
@@ -18,6 +19,7 @@ import { clockGlideMs, crossfadeMs, effectiveIntervalMs } from '../../lib/screen
 import { slideshowResume } from '../../lib/screensaver/resume'
 import { SCREENSAVER_MODAL_PROPS, overlayAnnouncement } from '../../lib/screensaver/overlay'
 import type { ScreensaverSettings } from '../../lib/screensaver/settings'
+import { MUTE_TOGGLE_HINT, muteToggleLabel, showMuteToggle } from '../../lib/screensaver/video-playback'
 import { SlideshowLayers } from './SlideshowLayers'
 
 interface ScreensaverProps {
@@ -82,6 +84,9 @@ function ScreensaverContent({ tz, settings, onDismiss }: Pick<ScreensaverProps, 
   const [now, setNow] = useState(() => Date.now())
   const [hasPhoto, setHasPhoto] = useState(false)
   const [caption, setCaption] = useState<string | null>(null)
+  const [hasVideo, setHasVideo] = useState(false)
+  // Videos start muted every time the overlay appears; the toggle is for this showing only.
+  const [muted, setMuted] = useState(true)
   const photos = settings.source === 'photos'
 
   // Redraw on the minute, not every second.
@@ -144,32 +149,39 @@ function ScreensaverContent({ tz, settings, onDismiss }: Pick<ScreensaverProps, 
 
   const big = !(photos && hasPhoto)
 
+  // The overlay is a plain view with the dismiss Pressable BEHIND the mute toggle (not around it):
+  // a Pressable groups its children for VoiceOver, which would hide the toggle, and a tap on the
+  // toggle must not dismiss.
   return (
-    <Pressable
-      style={styles.overlay}
-      onPress={onDismiss}
-      onTouchEnd={onDismiss}
-      onLayout={onAreaLayout}
-      accessibilityViewIsModal
-      accessibilityRole="button"
-      accessibilityLabel={`Screensaver. ${time}, ${date}`}
-      accessibilityHint="Double tap to dismiss"
-      testID="screensaver-overlay"
-    >
+    <View style={styles.overlay} onLayout={onAreaLayout} accessibilityViewIsModal>
       {photos && (
         <PhotoBackdrop
           settings={settings}
           reduceMotion={reduceMotion}
-          onState={(has, text) => {
+          muted={muted}
+          onState={(has, text, video) => {
             setHasPhoto(has)
             setCaption(text)
+            setHasVideo(video)
           }}
         />
       )}
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={onDismiss}
+        onTouchEnd={onDismiss}
+        accessibilityRole="button"
+        accessibilityLabel={`Screensaver. ${time}, ${date}`}
+        accessibilityHint="Double tap to dismiss"
+        testID="screensaver-overlay"
+      />
       <Animated.View
         style={[styles.clock, { opacity: placed ? 1 : 0, transform: glide.getTranslateTransform() }, big ? styles.clockBig : styles.clockOnPhoto]}
         onLayout={onBoxLayout}
         pointerEvents="none"
+        // Read once through the dismiss button's label.
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
       >
         {!big && <View style={styles.clockScrim} pointerEvents="none" />}
         <Text style={[styles.time, big ? styles.timeBig : styles.timeOnPhoto, !big && styles.shadow]} adjustsFontSizeToFit numberOfLines={1}>
@@ -180,44 +192,76 @@ function ScreensaverContent({ tz, settings, onDismiss }: Pick<ScreensaverProps, 
         </Text>
       </Animated.View>
       {photos && settings.showCaption && caption ? (
-        <View style={styles.captionWrap} pointerEvents="none">
+        <View style={styles.captionWrap} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Text style={[styles.caption, styles.shadow]} numberOfLines={2}>
             {caption}
           </Text>
         </View>
       ) : null}
-    </Pressable>
+      {photos && showMuteToggle({ isVideo: hasVideo, reduceMotion }) ? (
+        <Pressable
+          style={styles.muteButton}
+          onPress={() => setMuted((m) => !m)}
+          // A sibling above the dismiss Pressable: a touch on it is the toggle's alone and never dismisses.
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={muteToggleLabel(muted)}
+          accessibilityHint={MUTE_TOGGLE_HINT}
+          testID="screensaver-mute-toggle"
+        >
+          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={26} color={colors.white} />
+        </Pressable>
+      ) : null}
+    </View>
   )
 }
 
 interface PhotoBackdropProps {
   settings: ScreensaverSettings
   reduceMotion: boolean
-  /** Whether a photo is showing, and its caption. */
-  onState: (hasPhoto: boolean, caption: string | null) => void
+  /** Videos: sound off. */
+  muted: boolean
+  /** Whether a photo or video is showing, its caption, and whether it is a video. */
+  onState: (hasPhoto: boolean, caption: string | null, isVideo: boolean) => void
 }
 
 /** The photo layers and the scrim. Renders nothing while no photo can play (the clock then shows alone on black). */
-function PhotoBackdrop({ settings, reduceMotion, onState }: PhotoBackdropProps) {
+function PhotoBackdrop({ settings, reduceMotion, muted, onState }: PhotoBackdropProps) {
   const { colors } = useAppTheme()
   const { entries, arrange } = useScreensaverPlaylist(settings)
   // Read once, when the overlay appears: with shuffle off it resumes where it stopped last time.
   const [startId] = useState(() => slideshowResume.startId(settings.shuffle))
-  const { current, next, reportFailed } = useSlideshow(entries, arrange, effectiveIntervalMs(settings.intervalSeconds, reduceMotion), startId)
+  // With Reduce Motion a video does not move: its first frame stays for the interval like a photo.
+  const { current, next, reportFailed, reportVideoEnded } = useSlideshow(
+    entries,
+    arrange,
+    effectiveIntervalMs(settings.intervalSeconds, reduceMotion),
+    startId,
+    !reduceMotion
+  )
   const caption = current?.caption ?? null
   const has = current !== null
+  const isVideo = current?.kind === 'video'
   const currentId = current?.id ?? null
   useEffect(() => {
     slideshowResume.shown(currentId, settings.shuffle)
   }, [currentId, settings.shuffle])
   useEffect(() => {
-    onState(has, caption)
+    onState(has, caption, isVideo)
     // onState is recreated each render; only the values matter.
-  }, [has, caption])
+  }, [has, caption, isVideo])
   if (!current) return null
   return (
     <>
-      <SlideshowLayers current={current} next={next} fadeMs={crossfadeMs(reduceMotion)} onFailed={reportFailed} />
+      <SlideshowLayers
+        current={current}
+        next={next}
+        fadeMs={crossfadeMs(reduceMotion)}
+        onFailed={reportFailed}
+        muted={muted}
+        playVideos={!reduceMotion}
+        onVideoEnded={reportVideoEnded}
+      />
       {/* A light scrim over the whole photo; the clock has its own, stronger one (legibility.ts). black is a fixed token. */}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.black, opacity: PHOTO_SCRIM_OPACITY }]} pointerEvents="none" />
     </>
@@ -271,6 +315,18 @@ const makeStyles = (colors: Palette) =>
       textShadowColor: colors.black,
       textShadowOffset: { width: 0, height: 1 },
       textShadowRadius: 8,
+    },
+    // 44pt (MIN_TAP_TARGET) circle at the bottom right, on a dark scrim so the icon reads on any video.
+    muteButton: {
+      position: 'absolute',
+      right: 32,
+      bottom: 32,
+      width: MIN_TAP_TARGET + 8,
+      height: MIN_TAP_TARGET + 8,
+      borderRadius: (MIN_TAP_TARGET + 8) / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.overlayDark,
     },
     captionWrap: {
       position: 'absolute',

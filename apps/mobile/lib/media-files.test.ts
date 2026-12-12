@@ -302,3 +302,68 @@ describe('sweepPickerCache', () => {
     expect(sweepPickerCache()).toBe(0)
   })
 })
+
+describe('videos follow the same rules as photos (#179)', () => {
+  async function dbWithVideos(names: string[]) {
+    const d = openNodeDriver()
+    await runMigrations(d)
+    await d.run(`INSERT INTO households (id, name) VALUES ('h1', 'Home')`)
+    for (const [i, n] of names.entries()) {
+      await d.run(`INSERT INTO media (id, household_id, type, file_name, duration_seconds) VALUES (?, 'h1', 'video', ?, 12)`, [`v${i}`, n])
+    }
+    return d
+  }
+
+  it.each(['clip.mov', 'clip.MP4', 'clip.m4v'])('stores %s and resolves it at render time', (name) => {
+    fs.files.set('/cache/pick', 1000)
+    expect(storeMediaFile('/cache/pick', name)).toBe(name)
+    expect(mediaFileUri(name)).toBe(`${DIR}/${name}`)
+    expect(fs.files.has(`${DIR}/${name}`)).toBe(true)
+  })
+
+  it('never moves a video a row names, and moves one no row names to photos-trash, not to the bin', async () => {
+    const d = await dbWithVideos(['keep.mov'])
+    put(`${DIR}/keep.mov`, `${DIR}/orphan.mp4`, `${DIR}/old.m4v`)
+    expect(await sweepOrphanMediaFiles(d, { now: NOW })).toBe(2)
+    expect(files()).toEqual([`${DIR}/keep.mov`, `${TRASH}/${STAMP}/old.m4v`, `${TRASH}/${STAMP}/orphan.mp4`].sort())
+    d.close()
+  })
+
+  it('compares video names without case, and a restored row brings its video back from the trash', async () => {
+    const d = await dbWithVideos(['Clip.MOV'])
+    put(`${DIR}/clip.mov`)
+    expect(await sweepOrphanMediaFiles(d, { now: NOW })).toBe(0)
+    fs.reset()
+    put(`${TRASH}/${STAMP}/clip.mov`)
+    expect(await recoverMediaFromTrash(d)).toBe(1)
+    expect(files()).toEqual([`${DIR}/Clip.MOV`])
+    d.close()
+  })
+
+  it('Erase all data finishes by deleting only unnamed videos from before the erase', async () => {
+    const d = await dbWithVideos(['named.mov'])
+    const erased = NOW.getTime()
+    put(`${DIR}/named.mov`, `${DIR}/old.mp4`, `${DIR}/new.mov`)
+    fs.mtimes.set(`${DIR}/named.mov`, erased - DAY)
+    fs.mtimes.set(`${DIR}/old.mp4`, erased - 1)
+    fs.mtimes.set(`${DIR}/new.mov`, erased + 1000)
+    expect(await deleteUnreferencedMediaFiles(d, erased)).toBe(1)
+    expect(files()).toEqual([`${DIR}/named.mov`, `${DIR}/new.mov`])
+    d.close()
+  })
+
+  it('a video stored by this session is kept by the sweep until its row is saved', async () => {
+    const d = await dbWithVideos([])
+    fs.files.set('/cache/pick', 1000)
+    storeMediaFile('/cache/pick', 'fresh.mov')
+    expect(await sweepOrphanMediaFiles(d, { now: NOW })).toBe(0)
+    expect(files()).toContain(`${DIR}/fresh.mov`)
+    d.close()
+  })
+
+  it('deleteMediaFile removes a video by name', () => {
+    put(`${DIR}/gone.mov`)
+    expect(deleteMediaFile('gone.mov')).toBe(true)
+    expect(files()).toEqual([])
+  })
+})

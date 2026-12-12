@@ -25,6 +25,7 @@ import { clampIndex, indexAfterRemoval, photoAccessibilityLabel, photoDeleteMess
 import { MIN_TAP_TARGET, useAppTheme, type Palette } from '../../theme'
 import { AlbumChooserList } from './AlbumChooser'
 import { PhotoThumb } from './PhotoThumb'
+import { VideoPage } from './VideoPage'
 
 interface PhotoViewerProps {
   visible: boolean
@@ -134,7 +135,7 @@ export function PhotoViewer({ visible, items, startIndex, albums, onClose }: Pho
 
   const confirmDelete = () => {
     if (!current) return
-    const { title, message } = photoDeleteMessage(1)
+    const { title, message } = photoDeleteMessage(1, current.type === 'video' ? 'video' : 'photo')
     Alert.alert(title, message, [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -186,12 +187,24 @@ export function PhotoViewer({ visible, items, startIndex, albums, onClose }: Pho
           removeClippedSubviews
           renderItem={({ item, index: page }) => (
             <View style={{ width, height }} accessible={false}>
-              <PhotoThumb
-                fileName={item.file_name}
-                fit="contain"
-                style={styles.page}
-                label={photoAccessibilityLabel(item, page, items.length)}
-              />
+              {item.type === 'video' ? (
+                <VideoPage
+                  fileName={item.file_name}
+                  durationSeconds={item.duration_seconds}
+                  active={page === clampIndex(index, items.length)}
+                  // Keep the system's controls clear of the top bar and the caption bar.
+                  insetTop={insets.top + 64}
+                  insetBottom={insets.bottom + 180}
+                  label={photoAccessibilityLabel(item, page, items.length)}
+                />
+              ) : (
+                <PhotoThumb
+                  fileName={item.file_name}
+                  fit="contain"
+                  style={styles.page}
+                  label={photoAccessibilityLabel(item, page, items.length)}
+                />
+              )}
             </View>
           )}
         />
@@ -243,7 +256,7 @@ export function PhotoViewer({ visible, items, startIndex, albums, onClose }: Pho
                 <Ionicons name="albums-outline" size={22} color={colors.white} />
                 <Text style={styles.actionText}>Move</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.action} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel="Delete photo">
+              <TouchableOpacity style={styles.action} onPress={confirmDelete} accessibilityRole="button" accessibilityLabel={current.type === 'video' ? 'Delete video' : 'Delete photo'}>
                 <Ionicons name="trash-outline" size={22} color={colors.white} />
                 <Text style={styles.actionText}>Delete</Text>
               </TouchableOpacity>

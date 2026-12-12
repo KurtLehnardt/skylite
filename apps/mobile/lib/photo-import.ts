@@ -6,7 +6,8 @@
  * (lib/photo-import-run.ts). Nothing in this file touches the file system.
  */
 import { imageExtensionOf } from './reward-image'
-import { MAX_MEDIA_ITEMS, PHOTO_EXTENSIONS, isIsoUtc, toTakenAt } from './media'
+import { MAX_MEDIA_ITEMS, PHOTO_EXTENSIONS, isIsoUtc, toTakenAt, type MediaType } from './media'
+import { VIDEO_TYPE_REASON, durationSecondsOf, videoExtensionOf, videoLimitReason } from './video'
 
 /** Most photos one pick can add. The picker enforces it and the plan checks it again. */
 export const MAX_IMPORT_BATCH = 50
@@ -43,16 +44,24 @@ export interface PickedAsset {
   width?: number | null
   height?: number | null
   exif?: Record<string, unknown> | null
+  /** Videos: length in milliseconds, as the picker reports it. */
+  duration?: number | null
+  /** Videos: file size in bytes, when the picker reports it. */
+  fileSize?: number | null
 }
 
 /** A picked photo that passed the checks and is ready to copy. */
 export interface ImportItem {
+  /** 'video' items are copied as they are (no shrinking) and carry a duration. */
+  kind: MediaType
   uri: string
   /** Lower-case extension of the stored file ('jpeg' becomes 'jpg'; 'jpg' when downscale is set). */
   ext: string
-  /** The size that is stored: the target size when the photo is shrunk. */
-  width: number
-  height: number
+  /** The size that is stored: the target size when the photo is shrunk. Null for a video whose size is unknown. */
+  width: number | null
+  height: number | null
+  /** Whole seconds, videos only (null for photos and for a video of unknown length). */
+  durationSeconds: number | null
   /** Set when the photo is longer than MAX_PHOTO_SIDE: shrink to this size, saved as JPEG. */
   downscale: { width: number; height: number } | null
   /** ISO-8601 UTC, or null when the photo carries no usable date. */
@@ -202,7 +211,28 @@ export type PhotoCheck = { ok: true; item: ImportItem } | { ok: false; skipped: 
 export function checkPickedPhoto(asset: PickedAsset, index: number, now: Date = new Date()): PhotoCheck {
   const label = asset.fileName?.trim() || `Photo ${index + 1}`
   const skip = (reason: string): PhotoCheck => ({ ok: false, skipped: { label, reason } })
-  if (asset.type === 'video') return skip('Videos cannot be added yet.')
+  if (asset.type === 'video' || (asset.mimeType ?? '').toLowerCase().startsWith('video/')) {
+    const vext = videoExtensionOf(asset)
+    if (!vext) return skip(VIDEO_TYPE_REASON)
+    const why = videoLimitReason(asset.duration, asset.fileSize)
+    if (why) return skip(why)
+    const w = Number.isFinite(asset.width) && (asset.width as number) > 0 ? Math.round(asset.width as number) : null
+    const h = Number.isFinite(asset.height) && (asset.height as number) > 0 ? Math.round(asset.height as number) : null
+    return {
+      ok: true,
+      item: {
+        kind: 'video',
+        uri: asset.uri,
+        ext: vext,
+        width: w !== null && h !== null ? w : null,
+        height: w !== null && h !== null ? h : null,
+        durationSeconds: durationSecondsOf(asset.duration),
+        downscale: null,
+        takenAt: null,
+        label,
+      },
+    }
+  }
   const ext = photoExtensionOf(asset)
   if (!ext) return skip(PHOTO_TYPE_REASON)
   const size = downscaleDecision(asset.width, asset.height)
@@ -211,7 +241,9 @@ export function checkPickedPhoto(asset: PickedAsset, index: number, now: Date = 
   return {
     ok: true,
     item: {
+      kind: 'photo',
       uri: asset.uri,
+      durationSeconds: null,
       ext: shrunk ? 'jpg' : ext,
       width: shrunk ? size.width : Math.round(asset.width as number),
       height: shrunk ? size.height : Math.round(asset.height as number),
