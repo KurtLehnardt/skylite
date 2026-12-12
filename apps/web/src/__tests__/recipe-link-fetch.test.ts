@@ -1,0 +1,354 @@
+import { describe, it, expect, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import { gzipSync } from 'node:zlib'
+import type https from 'node:https'
+import type { ClientRequest } from 'node:http'
+import {
+  fetchRecipePage,
+  pinnedLookup,
+  resolveVettedAddress,
+  RECIPE_IMPORT_USER_AGENT,
+  type RequestFn,
+  type ResolvedAddress,
+  type Resolver,
+} from '@/lib/recipe-link-fetch'
+import { PINTEREST_GUIDANCE_WEB } from '@/lib/recipe-link-guard'
+
+/**
+ * No real network here: DNS is a fake Resolver and the HTTPS request is a fake
+ * RequestFn. The fake looks replies up by "host/path" and answers through a
+ * PassThrough stream, so the real body reading, caps and timeouts run.
+ */
+
+interface Reply {
+  status: number
+  headers?: Record<string, string>
+  body?: Buffer | string | Array<Buffer | string>
+  /** Send headers, then never finish the body. */
+  stallBody?: boolean
+  /** Never answer at all (connect never completes). */
+  never?: boolean
+  /** Fail the request with this error. */
+  error?: Error
+}
+
+const PUBLIC: ResolvedAddress = { address: '93.184.215.14', family: 4 }
+
+function resolverFrom(map: Record<string, ResolvedAddress[]>): Resolver & { calls: string[] } {
+  const calls: string[] = []
+  const fn = (async (host: string) => {
+    calls.push(host)
+    const r = map[host]
+    if (!r) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' })
+    return r
+  }) as Resolver & { calls: string[] }
+  fn.calls = calls
+  return fn
+}
+
+function fakeRequest(replies: Record<string, Reply>): RequestFn & { calls: https.RequestOptions[] } {
+  const calls: https.RequestOptions[] = []
+  const fn = ((opts: https.RequestOptions) => {
+    calls.push(opts)
+    const req = new EventEmitter() as EventEmitter & { end: () => void; destroy: (e?: Error) => unknown }
+    let destroyed = false
+    req.destroy = (err?: Error) => {
+      if (destroyed) return req
+      destroyed = true
+      if (err) setImmediate(() => req.emit('error', err))
+      return req
+    }
+    req.end = () => {
+      const reply = replies[`${opts.hostname}${opts.path}`]
+      if (!reply || reply.never) return
+      setImmediate(() => {
+        if (destroyed) return
+        if (reply.error) {
+          req.emit('error', reply.error)
+          return
+        }
+        const res = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> }
+        res.statusCode = reply.status
+        res.headers = Object.fromEntries(Object.entries(reply.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
+        req.emit('response', res)
+        const parts = reply.body === undefined ? [] : Array.isArray(reply.body) ? reply.body : [reply.body]
+        for (const p of parts) res.write(p)
+        if (!reply.stallBody) res.end()
+      })
+    }
+    return req as unknown as ClientRequest
+  }) as RequestFn & { calls: https.RequestOptions[] }
+  fn.calls = calls
+  return fn
+}
+
+const HTML = { 'content-type': 'text/html; charset=utf-8' }
+const PAGE = '<html><head><title>Bread</title></head><body>hi</body></html>'
+
+describe('resolveVettedAddress (mock DNS)', () => {
+  it('returns the address of a public name', async () => {
+    expect(await resolveVettedAddress('example.com', resolverFrom({ 'example.com': [PUBLIC] }))).toEqual(PUBLIC)
+  })
+
+  it.each([
+    [[{ address: '10.0.0.5', family: 4 }]],
+    [[{ address: '127.0.0.1', family: 4 }]],
+    [[{ address: '169.254.169.254', family: 4 }]],
+    [[{ address: '100.64.1.1', family: 4 }]],
+    [[{ address: '::1', family: 6 }]],
+    [[{ address: 'fd00:ec2::254', family: 6 }]],
+    [[{ address: '::ffff:192.168.0.1', family: 6 }]],
+  ] as Array<[ResolvedAddress[]]>)('refuses a name that resolves to a private address: %j', async (addrs) => {
+    expect(await resolveVettedAddress('evil.example', resolverFrom({ 'evil.example': addrs }))).toBe('blocked_address')
+  })
+
+  it('refuses a name with a mix of public and private addresses, whatever the order', async () => {
+    const mixed1 = resolverFrom({ 'mixed.example': [PUBLIC, { address: '10.0.0.1', family: 4 }] })
+    const mixed2 = resolverFrom({ 'mixed.example': [{ address: '::1', family: 6 }, PUBLIC] })
+    expect(await resolveVettedAddress('mixed.example', mixed1)).toBe('blocked_address')
+    expect(await resolveVettedAddress('mixed.example', mixed2)).toBe('blocked_address')
+  })
+
+  it('treats no address or a lookup failure as a DNS error', async () => {
+    expect(await resolveVettedAddress('none.example', resolverFrom({ 'none.example': [] }))).toBe('dns')
+    expect(await resolveVettedAddress('gone.example', resolverFrom({}))).toBe('dns')
+  })
+})
+
+describe('pinnedLookup', () => {
+  it('answers with the vetted address for both lookup call shapes and never asks DNS', () => {
+    const lookup = pinnedLookup({ address: '93.184.215.14', family: 4 })
+    const plain = vi.fn()
+    lookup('anything.example', {}, plain)
+    expect(plain).toHaveBeenCalledWith(null, '93.184.215.14', 4)
+    const all = vi.fn()
+    lookup('anything.example', { all: true }, all)
+    expect(all).toHaveBeenCalledWith(null, [{ address: '93.184.215.14', family: 4 }])
+  })
+})
+
+describe('fetchRecipePage: connection', () => {
+  it('connects to the vetted address only, with SNI and certificate checks for the host name', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({ 'example.com/r/bread?x=1': { status: 200, headers: HTML, body: PAGE } })
+    const r = await fetchRecipePage('https://example.com/r/bread?x=1#top', { resolve, request })
+    expect(r).toMatchObject({ ok: true, finalUrl: 'https://example.com/r/bread?x=1', redirects: 0 })
+    expect(r.ok && r.html).toBe(PAGE)
+    const opts = request.calls[0]
+    expect(opts).toMatchObject({
+      protocol: 'https:',
+      hostname: 'example.com',
+      servername: 'example.com',
+      port: 443,
+      method: 'GET',
+      agent: false,
+      rejectUnauthorized: true,
+      path: '/r/bread?x=1',
+    })
+    const headers = Object.fromEntries(Object.entries(opts.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]))
+    expect(headers['user-agent']).toBe(RECIPE_IMPORT_USER_AGENT)
+    expect(headers.cookie).toBeUndefined()
+    expect(headers.authorization).toBeUndefined()
+    const cb = vi.fn()
+    ;(opts.lookup as unknown as (h: string, o: object, c: typeof cb) => void)('example.com', { all: true }, cb)
+    expect(cb).toHaveBeenCalledWith(null, [PUBLIC])
+  })
+
+  it('DNS rebinding: the name is resolved once and the connection uses that first answer', async () => {
+    let n = 0
+    const rebinding: Resolver = async () => {
+      n++
+      return n === 1 ? [PUBLIC] : [{ address: '127.0.0.1', family: 4 }]
+    }
+    const request = fakeRequest({ 'rebind.example/': { status: 200, headers: HTML, body: PAGE } })
+    const r = await fetchRecipePage('https://rebind.example/', { resolve: rebinding, request })
+    expect(r.ok).toBe(true)
+    expect(n).toBe(1)
+    // Whatever the socket layer asks later, it gets the vetted address, not a fresh lookup.
+    const lookup = request.calls[0].lookup as unknown as (h: string, o: object, c: (...a: unknown[]) => void) => void
+    const cb = vi.fn()
+    lookup('rebind.example', {}, cb)
+    expect(cb).toHaveBeenCalledWith(null, PUBLIC.address, 4)
+    expect(n).toBe(1)
+  })
+
+  it('a name that resolves to a private address is refused before any request', async () => {
+    const resolve = resolverFrom({ 'internal.example.com': [{ address: '10.1.2.3', family: 4 }] })
+    const request = fakeRequest({})
+    const r = await fetchRecipePage('https://internal.example.com/', { resolve, request })
+    expect(r).toMatchObject({ ok: false, error: 'blocked_address' })
+    expect(request.calls).toHaveLength(0)
+  })
+
+  it('refuses IP literals, http, odd ports and local names before DNS', async () => {
+    const resolve = resolverFrom({})
+    const request = fakeRequest({})
+    for (const url of ['https://127.0.0.1/', 'http://example.com/', 'https://example.com:8443/', 'https://localhost.localdomain/', 'https://[::1]/']) {
+      expect(await fetchRecipePage(url, { resolve, request }), url).toMatchObject({ ok: false, error: 'invalid' })
+    }
+    expect(resolve.calls).toHaveLength(0)
+    expect(request.calls).toHaveLength(0)
+  })
+
+  it('a Pinterest link shows the guidance and is never resolved or requested', async () => {
+    const resolve = resolverFrom({})
+    const request = fakeRequest({})
+    const r = await fetchRecipePage('https://pin.it/abc123', { resolve, request })
+    expect(r).toEqual({ ok: false, error: 'pinterest', message: PINTEREST_GUIDANCE_WEB.message })
+    expect(resolve.calls).toHaveLength(0)
+    expect(request.calls).toHaveLength(0)
+  })
+
+  it('does not echo network error details to the caller', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({ 'example.com/': { status: 0, error: new Error('connect ECONNREFUSED 10.9.8.7:443 secret-host') } })
+    const r = await fetchRecipePage('https://example.com/', { resolve, request })
+    expect(r).toMatchObject({ ok: false, error: 'network' })
+    expect(JSON.stringify(r)).not.toMatch(/ECONNREFUSED|10\.9\.8\.7|secret/)
+  })
+
+  it('maps status codes to fixed messages', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({
+      'example.com/401': { status: 401, headers: HTML },
+      'example.com/403': { status: 403, headers: HTML },
+      'example.com/404': { status: 404, headers: HTML, body: 'Not found: /var/www/secret' },
+      'example.com/500': { status: 500, headers: HTML },
+    })
+    expect(await fetchRecipePage('https://example.com/401', { resolve, request })).toMatchObject({ error: 'needs_login' })
+    expect(await fetchRecipePage('https://example.com/403', { resolve, request })).toMatchObject({ error: 'refused' })
+    const notFound = await fetchRecipePage('https://example.com/404', { resolve, request })
+    expect(notFound).toMatchObject({ error: 'unavailable' })
+    expect(JSON.stringify(notFound)).not.toContain('/var/www')
+    expect(await fetchRecipePage('https://example.com/500', { resolve, request })).toMatchObject({ error: 'unavailable' })
+  })
+})
+
+describe('fetchRecipePage: redirects are followed by hand and re-checked', () => {
+  it('follows a relative redirect and reports the page actually read', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC], 'www.example.com': [PUBLIC] })
+    const request = fakeRequest({
+      'example.com/a': { status: 301, headers: { location: 'https://www.example.com/a' } },
+      'www.example.com/a': { status: 302, headers: { location: '/b?c=1' } },
+      'www.example.com/b?c=1': { status: 200, headers: HTML, body: PAGE },
+    })
+    const r = await fetchRecipePage('https://example.com/a', { resolve, request })
+    expect(r).toMatchObject({ ok: true, finalUrl: 'https://www.example.com/b?c=1', redirects: 2 })
+    expect(resolve.calls).toEqual(['example.com', 'www.example.com', 'www.example.com'])
+  })
+
+  it('re-resolves and refuses a redirect to a name with a private address', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC], 'evil.example.net': [{ address: '169.254.169.254', family: 4 }] })
+    const request = fakeRequest({ 'example.com/': { status: 302, headers: { location: 'https://evil.example.net/latest/meta-data' } } })
+    const r = await fetchRecipePage('https://example.com/', { resolve, request })
+    expect(r).toMatchObject({ ok: false, error: 'blocked_address' })
+    expect(request.calls).toHaveLength(1)
+  })
+
+  it.each([
+    'http://example.com/insecure',
+    'https://127.0.0.1/',
+    'https://[::ffff:127.0.0.1]/',
+    'https://169.254.169.254/latest/meta-data',
+    'https://example.com:8080/',
+    'https://metadata.google.internal/',
+    'https://user:pw@example.com/',
+  ])('refuses a redirect to %s without requesting it', async (location) => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({ 'example.com/': { status: 307, headers: { location } } })
+    const r = await fetchRecipePage('https://example.com/', { resolve, request })
+    expect(r).toMatchObject({ ok: false, error: 'invalid' })
+    expect(request.calls).toHaveLength(1)
+  })
+
+  it('refuses a redirect to Pinterest with the guidance', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({ 'example.com/': { status: 302, headers: { location: 'https://www.pinterest.com/pin/123/' } } })
+    const r = await fetchRecipePage('https://example.com/', { resolve, request })
+    expect(r).toEqual({ ok: false, error: 'pinterest', message: PINTEREST_GUIDANCE_WEB.message })
+    expect(request.calls).toHaveLength(1)
+  })
+
+  it('allows 5 redirects and refuses the 6th', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const chain = (n: number) => {
+      const replies: Record<string, Reply> = {}
+      for (let i = 0; i < n; i++) replies[`example.com/${i}`] = { status: 302, headers: { location: `/${i + 1}` } }
+      replies[`example.com/${n}`] = { status: 200, headers: HTML, body: PAGE }
+      return fakeRequest(replies)
+    }
+    expect(await fetchRecipePage('https://example.com/0', { resolve, request: chain(5) })).toMatchObject({ ok: true, redirects: 5 })
+    const six = chain(6)
+    expect(await fetchRecipePage('https://example.com/0', { resolve, request: six })).toMatchObject({ ok: false, error: 'too_many_redirects' })
+    expect(six.calls).toHaveLength(6)
+  })
+
+  it('a redirect to a sign-in page is reported as needing a login', async () => {
+    const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+    const request = fakeRequest({ 'example.com/r': { status: 302, headers: { location: '/login?next=/r' } } })
+    expect(await fetchRecipePage('https://example.com/r', { resolve, request })).toMatchObject({ ok: false, error: 'needs_login' })
+  })
+})
+
+describe('fetchRecipePage: size cap, timeouts and content type', () => {
+  const resolve = resolverFrom({ 'example.com': [PUBLIC] })
+
+  it('refuses a declared Content-Length over the cap', async () => {
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: { ...HTML, 'content-length': String(3 * 1024 * 1024) }, body: PAGE } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request })).toMatchObject({ ok: false, error: 'too_large' })
+  })
+
+  it('stops a body that grows past the cap while streaming (no Content-Length)', async () => {
+    const chunk = Buffer.alloc(600, 0x61)
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: HTML, body: [chunk, chunk, chunk], stallBody: true } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request, maxBytes: 1000 })).toMatchObject({ ok: false, error: 'too_large' })
+  })
+
+  it('counts the cap after decompression (a gzip bomb is stopped)', async () => {
+    const bomb = gzipSync(Buffer.alloc(200_000, 0x61))
+    expect(bomb.length).toBeLessThan(1000)
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: { ...HTML, 'content-encoding': 'gzip' }, body: bomb } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request, maxBytes: 10_000 })).toMatchObject({ ok: false, error: 'too_large' })
+  })
+
+  it('reads a gzip page under the cap', async () => {
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: { ...HTML, 'content-encoding': 'gzip' }, body: gzipSync(PAGE) } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request })).toMatchObject({ ok: true, html: PAGE })
+  })
+
+  it('times out when the connection never completes', async () => {
+    const request = fakeRequest({ 'example.com/': { status: 0, never: true } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request, connectTimeoutMs: 30 })).toMatchObject({ ok: false, error: 'timeout' })
+  })
+
+  it('times out on a body that stalls (total timeout)', async () => {
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: HTML, body: '<html>', stallBody: true } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request, totalTimeoutMs: 50 })).toMatchObject({ ok: false, error: 'timeout' })
+  })
+
+  it('times out on DNS that never answers', async () => {
+    const hang: Resolver = () => new Promise(() => undefined)
+    const request = fakeRequest({})
+    expect(await fetchRecipePage('https://example.com/', { resolve: hang, request, totalTimeoutMs: 50 })).toMatchObject({ ok: false, error: 'timeout' })
+    expect(request.calls).toHaveLength(0)
+  })
+
+  it.each(['application/json', 'image/png', 'text/plain', 'application/pdf', ''])('refuses content type %j', async (type) => {
+    const request = fakeRequest({ 'example.com/': { status: 200, headers: type ? { 'content-type': type } : {}, body: PAGE } })
+    expect(await fetchRecipePage('https://example.com/', { resolve, request })).toMatchObject({ ok: false, error: 'not_html' })
+  })
+
+  it('accepts text/html and application/xhtml+xml, and decodes the declared charset', async () => {
+    const request = fakeRequest({
+      'example.com/x': { status: 200, headers: { 'content-type': 'application/xhtml+xml' }, body: PAGE },
+      'example.com/w': { status: 200, headers: { 'content-type': 'text/html; charset=windows-1252' }, body: Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x96]) },
+    })
+    expect(await fetchRecipePage('https://example.com/x', { resolve, request })).toMatchObject({ ok: true })
+    expect(await fetchRecipePage('https://example.com/w', { resolve, request })).toMatchObject({ ok: true, html: 'café –' })
+  })
+
+  it('refuses an over-long address', async () => {
+    expect(await fetchRecipePage(`https://example.com/${'a'.repeat(3000)}`, { resolve, request: fakeRequest({}) })).toMatchObject({ ok: false, error: 'invalid' })
+  })
+})
