@@ -13,8 +13,8 @@
  * schema that shipped (lib/db/testing/v1-schema.json); v2 has shipped too and
  * is pinned the same way (v2-schema.json), as is v3 (v3-schema.json), in
  * migrations-v3.test.ts, v4 (v4-schema.json) in migrations-v4.test.ts, v5
- * (v5-schema.json) in migrations-v5.test.ts, and v6 (v6-schema.json) in
- * migrations-v6.test.ts.
+ * (v5-schema.json) in migrations-v5.test.ts, v6 (v6-schema.json) in
+ * migrations-v6.test.ts, and v7 (v7-schema.json) in migrations-v7.test.ts.
  *
  * Conventions (v1):
  *   - ids: TEXT uuid v4 (generated in JS by lib/utils generateId)
@@ -766,6 +766,42 @@ async function runV6(t: Driver): Promise<void> {
   await installSyncTriggers(t, 'recipes')
 }
 
+/**
+ * v7: task_completions.completed_by, the member who marked the chore done
+ * (#219). member_id is who earns the stars; completed_by is who tapped Mark
+ * Done. They differ when a parent uses "Mark done for…" (#218) to credit a
+ * child, so the history can say "Marked done by Mom": the audit trail rewards
+ * already have in reward_redemptions.approved_by.
+ *
+ * Added in place with ADD COLUMN, not a table rebuild: the column is nullable
+ * with no default, so SQLite allows the REFERENCES clause while foreign keys
+ * are on and only appends to the stored CREATE TABLE text. No row is copied,
+ * deleted or rewritten, no cascade fires, no updated_at is touched, and the
+ * step does not need fkOff.
+ *
+ * No back-fill: who completed an existing row was never recorded, and a guess
+ * (say, "the member themselves") would put a false statement in the family's
+ * audit trail. Existing rows keep NULL, which the app shows as nothing.
+ *
+ * ON DELETE SET NULL, as approved_by: members are soft-deleted (deleted_at),
+ * so a former member stays named in the history; only a hard delete (erasing
+ * the household) clears the column, and that deletes the completion anyway.
+ * The partial index serves the FK check when a member row is deleted.
+ *
+ * An app build from before v7 still opens a v7 database: it selects * and
+ * drops the unknown column (rows.ts decodeRow), and its inserts leave it NULL.
+ */
+const V7 = `
+ALTER TABLE task_completions ADD COLUMN completed_by TEXT REFERENCES members(id) ON DELETE SET NULL;
+CREATE INDEX task_completions_completed_by ON task_completions (completed_by) WHERE completed_by IS NOT NULL;
+`
+
+async function installV7Triggers(t: Driver): Promise<void> {
+  // task_completions gained a column: regenerate its triggers so the no-op
+  // guard covers completed_by.
+  await installSyncTriggers(t, 'task_completions')
+}
+
 /** Ordered, append-only. */
 export const MIGRATIONS: readonly Migration[] = [
   { v: 1, name: 'initial', sql: V1, run: installV1Triggers },
@@ -774,6 +810,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { v: 4, name: 'multi_member', sql: V4, run: runV4 },
   { v: 5, name: 'photos', sql: V5, run: installV5Triggers },
   { v: 6, name: 'recipe_source_url', sql: V6, run: runV6 },
+  { v: 7, name: 'completion_completed_by', sql: V7, run: installV7Triggers },
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].v

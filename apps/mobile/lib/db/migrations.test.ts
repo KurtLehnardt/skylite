@@ -57,10 +57,10 @@ const pragma = async (name: string) =>
   Object.values((await db.get<Record<string, unknown>>(`PRAGMA ${name}`)) ?? {})[0]
 
 describe('schema', () => {
-  it('reaches user_version = 6 on a fresh database', async () => {
-    expect(SCHEMA_VERSION).toBe(6)
-    expect(MIGRATIONS.map((m) => m.v)).toEqual([1, 2, 3, 4, 5, 6])
-    expect(await pragma('user_version')).toBe(6)
+  it('reaches user_version = 7 on a fresh database', async () => {
+    expect(SCHEMA_VERSION).toBe(7)
+    expect(MIGRATIONS.map((m) => m.v)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(await pragma('user_version')).toBe(7)
   })
 
   it('creates every table', async () => {
