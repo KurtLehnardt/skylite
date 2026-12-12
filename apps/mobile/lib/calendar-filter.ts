@@ -50,10 +50,10 @@ export function eventMatchesFilter(
 
 /** The events that show under the selection. Returns the same array when nothing filters. */
 export function filterEvents<T extends FilterableEvent>(
-  events: readonly T[],
+  events: T[],
   selected: readonly string[],
   activeMemberIds: readonly string[],
-): readonly T[] {
+): T[] {
   if (effectiveSelection(selected, activeMemberIds).length === 0) return events
   return events.filter((e) => eventMatchesFilter(e, selected, activeMemberIds))
 }
