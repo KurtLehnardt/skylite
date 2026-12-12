@@ -9,6 +9,7 @@ import { draftFromText } from '../../lib/recipe-import/review'
 import { runAfterMenuClosed } from '../../lib/recipe-import/menu-flow'
 import { createAfterDismiss } from '../../lib/after-dismiss'
 import { pickRecipeText } from './importFile'
+import { currentImportFeatures } from './importPhoto'
 
 interface ImportButtonProps {
   /** Where the button sits: on the form the draft fills it in place, elsewhere it opens the form. */
@@ -27,7 +28,7 @@ export function ImportButton({ host, confirmStart }: ImportButtonProps) {
   // The picker and the paste screen must wait until the menu Modal is gone.
   const [afterDismiss] = useState(() => createAfterDismiss())
   useEffect(() => () => afterDismiss.cancel(), [afterDismiss])
-  const sources = visibleImportSources()
+  const sources = visibleImportSources(currentImportFeatures())
 
   const deliver = (text: string) => {
     const draft = draftFromText(text)
@@ -44,6 +45,8 @@ export function ImportButton({ host, confirmStart }: ImportButtonProps) {
       router.push({ pathname: '/recipe/import', params: { host } })
     } else if (id === 'web') {
       router.push({ pathname: '/recipe/import-link', params: { host } })
+    } else if (id === 'photo') {
+      router.push({ pathname: '/recipe/import-photo', params: { host } })
     } else if (id === 'file') {
       const result = await pickRecipeText()
       if (result.kind === 'error') Alert.alert('Could not import file', result.message)

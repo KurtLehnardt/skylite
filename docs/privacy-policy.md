@@ -28,7 +28,7 @@ Contents:
 - The developer runs no server for this app, and the app sends nothing to the developer. The developer sees only what someone chooses to post in a GitHub issue and, if you turned on Share With App Developers in iOS, the crash reports and usage statistics Apple provides.
 - No analytics, no advertising, no tracking, no crash reporting, no remote push notifications.
 - Reminders are scheduled on the device itself.
-- The app contacts the internet only when you ask it to (a link you tap, a web page address you enter to import a recipe, or a reward picture address saved by an earlier version of the app or a restored backup). Photos, videos and reward pictures you choose from your device stay on the device. They leave it only inside a backup file that you make with "Include photos" turned on and then choose to share. The full list is in [What the app sends over the network](#what-the-app-sends-over-the-network).
+- The app contacts the internet only when you ask it to (a link you tap, a web page address you enter to import a recipe, or a reward picture address saved by an earlier version of the app or a restored backup). Photos, videos and reward pictures you choose from your device stay on the device. They leave it only inside a backup file that you make with "Include photos" turned on and then choose to share. When you import a recipe from a photo, the text is read on the device and the photo is not uploaded or kept. The full list is in [What the app sends over the network](#what-the-app-sends-over-the-network).
 - You can erase everything at any time.
 
 ### What the app stores on your device
@@ -42,6 +42,7 @@ You type all of this in yourself. None of it is collected from anywhere else.
 - **Lists:** list names and list items.
 - **Meals and recipes:** meal plan entries, recipe titles, descriptions, ingredients, instructions, tags and an optional source link (the web page a recipe came from). A recipe you import from a web page keeps that page's address as its source link, which you can edit or clear before you save and at any time after. You can also type a source link yourself; only `https://` and `http://` addresses are accepted. The source link is stored on the device like the rest of the recipe and is included in backups. Recipes imported by an earlier version kept the address on a last line of the description (`Source: ...`); the app copies that address into the source link and leaves the description as it was.
 - **Pantry:** item names, quantities, units, categories and expiry dates.
+- **Recipe photos (import from a photo):** a picture you choose or take to import a recipe is read on the device only (see [Permissions the app uses](#permissions-the-app-uses)). The app makes a temporary copy that the system picker or camera hands it, reads the text in it, and deletes the copy as soon as the reading is done, whether or not it worked. The picture is never saved in the app, in a recipe or in a backup, and is never uploaded. Recipes have no picture field, so the only thing kept is the recipe text you check and save.
 - **Photos and albums:** album names, which albums the screensaver shows, and for each photo or video its album, size, length, the date it was taken, an optional caption and its order. The photo and video files are copied into the app's own storage on the device and stay there. They are never uploaded anywhere. They leave the device only inside a backup file with photos that you make and choose to share (see [Backups](#backups)). The screensaver can play the videos in the albums it shows. They play on the device with the system video player, start muted, and make sound only if you tap the speaker button on the screensaver. Playing a video makes no network request and records nothing.
 - **Device settings:** which member is using this device, whether setup is finished, your color theme, when you last made a backup, whether backups include photos, your notification choices (reminder lead time, daily task summary time, quiet hours), and a random device identifier that is created when the database is created. The identifier is never sent anywhere.
 - **Change bookkeeping:** a local log of which rows changed (table, row id, insert/update/delete, time) with no content. It exists for a future sync feature and is erased with everything else.
@@ -69,11 +70,12 @@ The database is a SQLite file named `openslate.db` in the app's private storage,
 |---|---|---|
 | Notifications | Local reminders and the daily task summary | Only when you turn a notification option on |
 | Face ID | Confirm it is you for "Forgot PIN?" | Only when you tap "Forgot PIN?" |
-| Photo picker (not a permission) | Choose photos and short videos to add to an album on the Photos screen | Only when you tap "Add photos". The app opens the iOS photo picker and receives only the photos and videos you choose |
+| Photo picker (not a permission) | Choose photos and short videos to add to an album on the Photos screen, or choose a photo of a recipe to read its text | Only when you tap "Add photos", or "Choose a photo" on the recipe photo import screen. The app opens the iOS photo picker and receives only the photos and videos you choose |
+| Camera | Take a photo of a printed recipe or a recipe card to read its text | Only when you tap "Take a photo" on the recipe photo import screen. iOS asks the first time. You can change this in iOS Settings |
 
-The app does not use your location, camera, microphone, contacts, device calendar, health data, or advertising identifier, and it does not ask for those permissions. The app does not take pictures. The camera permission text is in the app only because the photo picker it uses can offer the camera, and the app never opens the camera. Choosing a backup file to restore, or a picture for a reward, uses the iOS file picker, which gives the app only the file you pick.
+The app does not use your location, microphone, contacts, device calendar, health data, or advertising identifier, and it does not ask for those permissions. The app opens the camera only when you tap "Take a photo" while importing a recipe from a photo. That picture is read on the device to find its text and is then deleted: it is not saved to your photo library, not stored in the app and not uploaded. Choosing a backup file to restore, or a picture for a reward, uses the iOS file picker, which gives the app only the file you pick.
 
-The app opens the iOS system photo picker only when you tap "Add photos" on the Photos screen. The picker is a screen run by iOS, so the app does not ask for access to your whole photo library and does not see it. The app receives only the photos and videos you choose (a video can be at most 120 seconds long and 200 MB), copies those into its own storage on the device, and the copies stay on the device. They are never uploaded. They leave the device only if you put them in a backup file with "Include photos" and share that file yourself. The app only lists the photo library and camera usage texts because iOS requires them for the picker component it uses.
+The app opens the iOS system photo picker only when you tap "Add photos" on the Photos screen. The picker is a screen run by iOS, so the app does not ask for access to your whole photo library and does not see it. The app receives only the photos and videos you choose (a video can be at most 120 seconds long and 200 MB), copies those into its own storage on the device, and the copies stay on the device. They are never uploaded. They leave the device only if you put them in a backup file with "Include photos" and share that file yourself. When you import a recipe from a photo, the same picker is used. The app copies the one picture you choose into a temporary folder, reads the text in it with Apple's text recognition (Vision) **on the device, with no network request**, and deletes the copy straight away. Large pictures are shrunk while they are opened, so they do not fill the device's memory. Nothing from the picture except the recognised text is kept, and that text is only put in the recipe form for you to check. It is saved only if you tap Save Recipe, and then it is stored like any recipe you typed. It works in airplane mode.
 
 ### What the app sends over the network
 
@@ -91,9 +93,10 @@ Today the app makes network requests only in these cases. All are started by you
    - Links to Pinterest are never fetched. Pinterest's terms do not allow apps to read its pages, so the app recognises a pin link (pinterest.com, regional Pinterest sites, pin.it) from the text you typed, sends no request to Pinterest, and tells you to open the pin, tap through to the original recipe website and share or copy that link instead.
 5. **A recipe's source link** (Recipes, a recipe). If a recipe has a source link and you tap it, the app opens that page in an in-app browser (or, if that fails, your default browser), like a link in any other app. The website sees a normal visit from your device. The app opens nothing until you tap, and only `https://` and `http://` addresses. An `http://` page is not encrypted in transit, like any `http://` page in a browser.
 
-That is the complete list. In particular, the app:
+That is the complete list. Importing a recipe from a photo is not on it: the text is read on the device and nothing is sent. In particular, the app:
 
 - has no account system and no sign-in, and sends your household data nowhere;
+- reads the text in a recipe photo on the device and sends the photo, and the text it finds, nowhere;
 - includes no analytics, advertising, attribution or crash-reporting library, and sends no usage or error data (errors are written only to the device's own debug log);
 - does not use over-the-air update services (no `expo-updates`): the code you install is the code that runs;
 - does not register for remote push notifications.
@@ -138,11 +141,10 @@ The iOS app's source used to contain older code from an earlier cloud-based desi
 These do **not** exist in the current app and nothing in this policy covers them. Each will send some data to an outside party only when you turn it on. This policy will be updated, and the in-app and store disclosures will be updated with it, **before** any of them ships.
 
 - An AI provider, using your own key, for meal plans and recipes (open issues labeled [`ai`](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Aai)).
-- Importing a recipe from a photo ([#119](https://github.com/KurtLehnardt/OpenSlate/issues/119)). Import from a web page address is already in the app and is described above.
 - Grocery and delivery providers you connect, such as Kroger, and the shopping cart feature (labels [`kroger`](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Akroger) and [`cart`](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Acart)).
 - Calendar sync with Apple Calendar, Google and other calendars ([#97](https://github.com/KurtLehnardt/OpenSlate/issues/97)). This would add a calendar permission.
 - Optional sync to a Supabase project that you run yourself.
-- Anything that needs the camera (for example taking a photo in the app), or reads the photo library for another purpose such as profile pictures, would add to the permissions above.
+- Anything that uses the camera for another purpose, or reads the photo library for another purpose such as profile pictures, would add to the permissions above.
 
 ---
 
@@ -233,6 +235,7 @@ OpenSlate has no email address. Ask privacy questions, or report a problem with 
 | 2026-12-11 | Recipes have an optional source link (stored on the device and in backups) that opens in a browser when you tap it; imported recipes keep the page address there instead of in the description. |
 | 2026-12-11 | Backups can optionally include photos, videos and reward pictures ("Include photos", off by default). Photos leave the device only inside a backup file you choose to share. |
 | 2026-12-12 | Web app: recipe import from a pasted link. The operator's server fetches the page whose address you paste, and the recipe keeps that address as its source link. |
+| 2026-12-12 | Recipe import from a photo (iPhone and iPad app): you can choose a photo or take one, and the app reads its text on the device with Apple's text recognition. The photo is deleted after it is read and is never uploaded. The camera is used, only for this, when you tap Take a photo. |
 | 2026-12-12 | The photo picker also offers short videos, and the screensaver plays videos from its albums on the device, muted unless you turn the sound on. Videos stay on the device, are in a backup only with Include photos, and are never uploaded. |
 
 ---
@@ -243,12 +246,12 @@ This policy is only true while the code matches it. Revisit it, in the same pull
 
 - [ ] AI provider with the user's own key ([`ai` issues](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Aai)): name the provider, say exactly what is sent, say it is off until the user turns it on, say where the key is stored, update the App Store privacy answers.
 - [x] Recipe import from a web page ([#150](https://github.com/KurtLehnardt/OpenSlate/issues/150)): done in Part 1, "What the app sends over the network", item 4.
-- [ ] Recipe import from a photo ([#119](https://github.com/KurtLehnardt/OpenSlate/issues/119)): say what is read on the device and what, if anything, is sent. Pinterest links are never fetched (#151), so nothing about Pinterest needs declaring.
+- [x] Recipe import from a photo ([#153](https://github.com/KurtLehnardt/OpenSlate/issues/153)): done in Part 1, "What the app stores on your device" (Recipe photos) and "Permissions the app uses". The text is read on the device and nothing is sent. Pinterest links are never fetched (#151), so nothing about Pinterest needs declaring.
 - [ ] Kroger and other grocery or delivery providers ([`kroger` issues](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Akroger)): name each provider, what is sent (list items, store or ZIP), and where credentials are stored.
 - [ ] Cart feature ([`cart` issues](https://github.com/KurtLehnardt/OpenSlate/issues?q=is%3Aissue+is%3Aopen+label%3Acart)): same as above, plus the disclosure shown before the first send.
 - [ ] Calendar sync ([#97](https://github.com/KurtLehnardt/OpenSlate/issues/97)): add the calendar permission and its reason, say what is read and written, and which accounts.
 - [ ] Optional sync to the user's own Supabase project: say what is uploaded, that it goes to the user's project and not to the developer, and how to turn it off and delete it.
-- [ ] Camera, or the photo library for any purpose other than adding photos to albums (for example profile pictures): add the permission, its reason, and where the files are stored.
+- [ ] Camera for any purpose other than the recipe photo import, or the photo library for any purpose other than adding photos to albums and reading a recipe photo (for example profile pictures): add the permission, its reason, and where the files are stored.
 - [ ] Any analytics, crash reporting, advertising or remote push: this policy's "no analytics" and "no remote push" statements become false. Update it first.
 - [ ] Any new place the app stores data off the device, or any new Keychain item.
 - [ ] Update `apps/mobile/store/data-safety.md` and the App Store privacy answers to match.

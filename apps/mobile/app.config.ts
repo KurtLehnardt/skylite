@@ -148,22 +148,24 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-web-browser',
     [
       /**
-       * Photos screen (issue #176). Adding this plugin needs a native rebuild.
+       * Photos screen (issue #176) and recipe import from a photo (issue #153).
+       * Adding this plugin needs a native rebuild.
        *
        * Photos are picked with the system picker, which shows only what the
-       * user chooses, and are copied into the app's own storage. The strings
-       * below are what iOS shows when it asks for access to the photo library.
-       * The app does not take pictures: the camera string exists because the
-       * picker module can offer the camera, and iOS requires the text for any
-       * app that links that code. The microphone is declared unused (false) so
-       * no microphone string or Android permission is added.
+       * user chooses. For the Photos screen they are copied into the app's own
+       * storage; for a recipe import the picture is only read on the device
+       * (Apple Vision) and then deleted. The strings below are what iOS shows
+       * when it asks for access to the photo library or the camera. The camera
+       * opens only when the user taps "Take a photo" on the recipe import
+       * screen. The microphone is declared unused (false) so no microphone
+       * string or Android permission is added.
        */
       'expo-image-picker',
       {
         photosPermission:
-          'OpenSlate reads the photos you choose so it can copy them into its albums on this iPad. They stay on the iPad and are never uploaded.',
+          'OpenSlate reads the photos you choose, either to copy them into its albums on this iPad or to read the text of a recipe. They stay on the iPad and are never uploaded.',
         cameraPermission:
-          'OpenSlate does not use the camera. iOS requires this text because the photo picker the app uses can offer the camera.',
+          'OpenSlate uses the camera only when you tap Take a photo to import a recipe from a printed page or card. The picture is read on this iPad, then deleted. It is never uploaded.',
         microphonePermission: false,
       },
     ],
