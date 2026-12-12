@@ -8,18 +8,18 @@
  *   website, and paste that link.
  * - Every redirect target goes through the same check, so a site cannot send the
  *   server to Pinterest.
- * - https only, no user name or password, and NO IP-literal host at all: IPv4 in
+ * - https only, on the default port (443) only, no user name or password, and NO IP-literal host at all: IPv4 in
  *   any spelling (dotted, decimal, octal, hex; the URL parser has already turned
  *   these into dotted decimal), IPv6, and IPv4-mapped IPv6 such as
  *   [::ffff:127.0.0.1]. Names ending in localhost, .local, .internal (this
- *   includes metadata.google.internal), .home.arpa, .lan, .corp, .intranet or
- *   .private, and single-label names, are refused too.
+ *   includes metadata.google.internal), .localdomain, .home.arpa, .lan, .corp,
+ *   .intranet or .private, and single-label names, are refused too.
  *
- * NOT covered here, and still required in the link import route (#154): these
- * checks read the NAME. A public name can resolve to a private address, so the
- * route must also resolve the name, reject loopback, private, link-local, CGNAT
- * and metadata ranges (v4 and v6), and connect to that exact resolved address
- * (pin the IP) so a second lookup cannot return something else.
+ * NOT covered here: these checks read the NAME. A public name can resolve to a
+ * private address, so recipe-link-fetch.ts also resolves the name, rejects
+ * loopback, private, link-local, CGNAT and metadata ranges (v4 and v6), and
+ * connects to that exact resolved address (the IP is pinned) so a second lookup
+ * cannot return something else.
  *
  * Pure: no network. The link import route (issue 154) calls checkRecipeLinkForFetch
  * for the pasted address and for each redirect hop, and recipeLinkOutcome on the page.
@@ -42,7 +42,7 @@ export type RecipeLinkCheck =
   | { ok: true; url: string }
   | { ok: false; reason: 'pinterest' | 'invalid'; message: string }
 
-const BLOCKED_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa', '.lan', '.corp', '.intranet', '.private']
+const BLOCKED_SUFFIXES = ['.localhost', '.localdomain', '.local', '.internal', '.home.arpa', '.lan', '.corp', '.intranet', '.private']
 
 /** True for a host the server must never connect to by name or number. `hostname` is URL.hostname (lower case, IPv6 in brackets). */
 export function isBlockedRecipeHost(hostname: string): boolean {
@@ -66,16 +66,20 @@ export function checkRecipeLinkForFetch(input: string): RecipeLinkCheck {
   if (detectPinterestLink(raw)) return { ok: false, reason: 'pinterest', message: PINTEREST_GUIDANCE_WEB.message }
   let host = ''
   let userInfo = false
+  let port = ''
   try {
     const u = new URL(raw)
     host = u.hostname
     userInfo = u.username !== '' || u.password !== ''
+    // The URL parser drops the default port, so "https://x:443/" has port ''.
+    port = u.port
   } catch {
     return { ok: false, reason: 'invalid', message: 'That does not look like a web address.' }
   }
   // The URL parser has folded full-width letters, dot look-alikes and punycode by now.
   if (isPinterestHost(host)) return { ok: false, reason: 'pinterest', message: PINTEREST_GUIDANCE_WEB.message }
   if (userInfo) return { ok: false, reason: 'invalid', message: 'Web addresses with a user name or password are not supported.' }
+  if (port !== '') return { ok: false, reason: 'invalid', message: 'Only web addresses on the standard secure port can be imported.' }
   if (isBlockedRecipeHost(host)) {
     return { ok: false, reason: 'invalid', message: 'That address points at this device or a private network, so it cannot be imported.' }
   }

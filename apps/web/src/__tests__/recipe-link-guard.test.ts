@@ -86,6 +86,21 @@ describe('checkRecipeLinkForFetch: Pinterest is refused before any fetch', () =>
     expect(checkRecipeLinkForFetch(url), url).toMatchObject({ ok: false, reason: 'invalid' })
   })
 
+  it.each([
+    'https://example.com:8443/a',
+    'https://example.com:80/a',
+    'https://example.com:22/a',
+    'https://example.com:0/a',
+    'https://localhost.localdomain/a',
+    'https://db.localdomain/a',
+  ])('refuses a non-default port and localdomain names: %s', (url) => {
+    expect(checkRecipeLinkForFetch(url), url).toMatchObject({ ok: false, reason: 'invalid' })
+  })
+
+  it('accepts the default port written out', () => {
+    expect(checkRecipeLinkForFetch('https://example.com:443/a')).toMatchObject({ ok: true })
+  })
+
   it('does not refuse real names that merely look similar', () => {
     for (const url of ['https://www.localhost.example.com/a', 'https://example.com.au/a', 'https://internal-recipes.example.com/a', 'https://localdomain.example/a']) {
       expect(checkRecipeLinkForFetch(url), url).toMatchObject({ ok: true })
