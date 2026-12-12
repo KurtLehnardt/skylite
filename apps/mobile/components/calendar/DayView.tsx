@@ -5,18 +5,18 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  PanResponder,
 } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useAppTheme, readableOnLoose, withAlpha, type Palette } from '../../theme'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useLayoutWidth } from '../../hooks/useLayoutWidth'
 import { calendarFontSize, dayColumnWidth } from '../../lib/calendar-layout'
+import { usePeriodSwipe } from '../../hooks/usePeriodSwipe'
+import { PERIOD_ACTIONS } from '../../lib/calendar-swipe'
 
 const HOUR_HEIGHT = 60
 const TIME_GUTTER_WIDTH = 56
 const TOTAL_HEIGHT = HOUR_HEIGHT * 24
-const SWIPE_THRESHOLD = 50
 const MINUTES_PER_DAY = 24 * 60
 const MIN_BLOCK_HEIGHT = 24
 const CHIP_HIT_SLOP = { top: 10, bottom: 10, left: 6, right: 6 }
@@ -169,17 +169,7 @@ export default function DayView({
     [selectedDate, onDayChange]
   )
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gs) => Math.abs(gs.dx) > 15,
-        onPanResponderRelease: (_, gs) => {
-          if (gs.dx < -SWIPE_THRESHOLD) navigateDay(1)
-          else if (gs.dx > SWIPE_THRESHOLD) navigateDay(-1)
-        },
-      }),
-    [navigateDay]
-  )
+  const swipe = usePeriodSwipe(navigateDay)
 
   /**
    * Split events into all-day chips and timed segments clipped to this day.
@@ -262,7 +252,7 @@ export default function DayView({
   }, [currentTime])
 
   return (
-    <View style={styles.container} onLayout={onContainerLayout} {...panResponder.panHandlers}>
+    <View style={styles.container} onLayout={onContainerLayout} {...swipe.panHandlers}>
       {/* Day header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -273,7 +263,13 @@ export default function DayView({
         >
           <Ionicons name="chevron-back" size={22} color={accent} />
         </TouchableOpacity>
-        <Text style={[styles.headerText, isToday && { color: accent }]}>
+        <Text
+          style={[styles.headerText, isToday && { color: accent }]}
+          accessible
+          accessibilityRole="header"
+          accessibilityActions={PERIOD_ACTIONS.map((a) => ({ ...a }))}
+          onAccessibilityAction={swipe.accessibilityAction}
+        >
           {formatDayHeader(selectedDate)}
         </Text>
         <TouchableOpacity

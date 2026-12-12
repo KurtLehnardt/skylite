@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Modal,
+  AccessibilityInfo,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -18,6 +19,8 @@ import MonthView from '../../../components/calendar/MonthView'
 import WeekView from '../../../components/calendar/WeekView'
 import DayView from '../../../components/calendar/DayView'
 import ScheduleView from '../../../components/calendar/ScheduleView'
+import MemberFilterBar from '../../../components/calendar/MemberFilterBar'
+import { effectiveSelection, filterEvents, filterSummary, toggleActiveMember } from '../../../lib/calendar-filter'
 import EventForm from '../../../components/events/EventForm'
 import { TwoPane } from '../../../components/layout/TwoPane'
 import { useBreakpoint } from '../../../hooks/useBreakpoint'
@@ -48,7 +51,7 @@ function getWeekStart(date: Date): Date {
 
 export default function CalendarScreen() {
   const router = useRouter()
-  const { household, members } = useHousehold()
+  const { household, members, currentMember } = useHousehold()
   const { accent, colors } = useAppTheme()
   const styles = useMemo(() => makeStyles(colors), [colors])
   const { breakpoint: bp } = useBreakpoint()
@@ -83,7 +86,40 @@ export default function CalendarScreen() {
     return { start: localDayStart(start), end: localDayStart(end) }
   }, [viewType, currentMonth, currentWeekStart, selectedDate])
 
-  const { data: events = [] } = useEventsQuery(dateRange.start, dateRange.end)
+  const { data: fetchedEvents = [] } = useEventsQuery(dateRange.start, dateRange.end)
+
+  // Member filter chips: the stored selection reduced to active members, so a
+  // removed member can never hide the whole calendar.
+  // Kept in memory for the session only: it resets when the app restarts.
+  const [storedFilter, setStoredFilter] = useState<string[]>([])
+  const activeMemberIds = useMemo(() => members.map((m) => m.id), [members])
+  const filterSelection = useMemo(
+    () => effectiveSelection(storedFilter, activeMemberIds),
+    [storedFilter, activeMemberIds]
+  )
+  const events = useMemo(
+    () => filterEvents(fetchedEvents, filterSelection, activeMemberIds),
+    [fetchedEvents, filterSelection, activeMemberIds]
+  )
+  const announceFilter = useCallback(
+    (next: readonly string[]) => {
+      const names = members.filter((m) => next.includes(m.id)).map((m) => m.name)
+      AccessibilityInfo.announceForAccessibility(filterSummary(names))
+    },
+    [members]
+  )
+  const handleToggleMember = useCallback(
+    (memberId: string) => {
+      const next = toggleActiveMember(storedFilter, memberId, activeMemberIds)
+      setStoredFilter(next)
+      announceFilter(next)
+    },
+    [storedFilter, activeMemberIds, announceFilter]
+  )
+  const handleClearFilter = useCallback(() => {
+    setStoredFilter([])
+    announceFilter([])
+  }, [announceFilter])
 
   // The split view's schedule pane shows the selected day, which may sit
   // outside the browsed month. Fetch just that day separately rather than
@@ -96,7 +132,13 @@ export default function CalendarScreen() {
   const dayQuery = dayQueryRange ?? dateRange
   const { data: dayQueryEvents } = useEventsQuery(dayQuery.start, dayQuery.end)
   // ScheduleView (singleDay) filters these down to the selected day.
-  const scheduleEvents = dayQueryRange ? (dayQueryEvents ?? []) : events
+  const scheduleEvents = useMemo(
+    () =>
+      dayQueryRange
+        ? filterEvents(dayQueryEvents ?? [], filterSelection, activeMemberIds)
+        : events,
+    [dayQueryRange, dayQueryEvents, filterSelection, activeMemberIds, events]
+  )
   const createEvent = useCreateEvent()
 
   const handleSelectDate = useCallback((date: Date) => {
@@ -161,7 +203,7 @@ export default function CalendarScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top']}>
-    <View style={styles.container} accessible accessibilityLabel="Calendar screen">
+    <View style={styles.container}>
       {/* View Switcher, capped at 480pt and centred on wide screens */}
       <View style={styles.viewSwitcherBar}>
       <View style={styles.viewSwitcher}>
@@ -181,6 +223,15 @@ export default function CalendarScreen() {
         ))}
       </View>
       </View>
+
+      {/* Member filter chips: All plus each active member; several can be on. */}
+      <MemberFilterBar
+        members={members}
+        selected={filterSelection}
+        currentMemberId={currentMember?.id}
+        onToggle={handleToggleMember}
+        onClear={handleClearFilter}
+      />
 
       {/* Calendar View */}
       <View style={styles.calendarContainer} onLayout={onCalendarLayout}>

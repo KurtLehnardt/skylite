@@ -5,17 +5,18 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  PanResponder,
 } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useAppTheme, readableOnLoose, withAlpha, type Palette } from '../../theme'
 import { useBreakpoint } from '../../hooks/useBreakpoint'
 import { useLayoutWidth } from '../../hooks/useLayoutWidth'
 import { calendarFontSize, dayColumnWidth } from '../../lib/calendar-layout'
+import { usePeriodSwipe } from '../../hooks/usePeriodSwipe'
+import { PERIOD_ACTIONS } from '../../lib/calendar-swipe'
 
 const HOUR_HEIGHT = 60
 const TIME_GUTTER_WIDTH = 50
 const TOTAL_HEIGHT = HOUR_HEIGHT * 24
-const SWIPE_THRESHOLD = 50
 const MINUTES_PER_DAY = 24 * 60
 const MIN_BLOCK_HEIGHT = 20
 const CHIP_HIT_SLOP = { top: 12, bottom: 12, left: 6, right: 6 }
@@ -71,6 +72,17 @@ function getEventColor(event: CalendarEvent, fallback: string): string {
 function formatShortDay(date: Date): string {
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   return `${days[date.getDay()]} ${date.getDate()}`
+}
+
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Dec 6 - Dec 12, 2026" for the days shown. */
+function formatWeekRange(days: Date[]): string {
+  const first = days[0]
+  const last = days[days.length - 1]
+  if (!first || !last) return ''
+  const short = (d: Date) => `${MONTH_ABBR[d.getMonth()]} ${d.getDate()}`
+  return `${short(first)} - ${short(last)}, ${last.getFullYear()}`
 }
 
 function formatHour(hour: number): string {
@@ -191,17 +203,7 @@ export default function WeekView({
     [currentWeekStart, onWeekChange]
   )
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gs) => Math.abs(gs.dx) > 15,
-        onPanResponderRelease: (_, gs) => {
-          if (gs.dx < -SWIPE_THRESHOLD) navigateWeek(1)
-          else if (gs.dx > SWIPE_THRESHOLD) navigateWeek(-1)
-        },
-      }),
-    [navigateWeek]
-  )
+  const swipe = usePeriodSwipe(navigateWeek)
 
   /**
    * Bucket events per day, clipping each timed event to that day's bounds.
@@ -298,7 +300,36 @@ export default function WeekView({
   )
 
   return (
-    <View style={styles.container} onLayout={onContainerLayout} {...panResponder.panHandlers}>
+    <View style={styles.container} onLayout={onContainerLayout} {...swipe.panHandlers}>
+      {/* Week navigation: the accessible alternative to swiping */}
+      <View style={styles.weekNav}>
+        <TouchableOpacity
+          onPress={() => navigateWeek(-1)}
+          style={styles.navButton}
+          accessibilityLabel="Previous week"
+          accessibilityRole="button"
+        >
+          <Ionicons name="chevron-back" size={22} color={accent} />
+        </TouchableOpacity>
+        <Text
+          style={styles.weekNavText}
+          accessible
+          accessibilityRole="header"
+          accessibilityActions={PERIOD_ACTIONS.map((a) => ({ ...a }))}
+          onAccessibilityAction={swipe.accessibilityAction}
+        >
+          {formatWeekRange(weekDays)}
+        </Text>
+        <TouchableOpacity
+          onPress={() => navigateWeek(1)}
+          style={styles.navButton}
+          accessibilityLabel="Next week"
+          accessibilityRole="button"
+        >
+          <Ionicons name="chevron-forward" size={22} color={accent} />
+        </TouchableOpacity>
+      </View>
+
       {/* Day column headers */}
       <View style={styles.headerRow}>
         <View style={styles.timeGutterHeader} />
@@ -468,6 +499,25 @@ const makeStyles = (colors: Palette) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.surface,
+  },
+  weekNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  navButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekNavText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   headerRow: {
     flexDirection: 'row',
